@@ -10,7 +10,8 @@ venv/
 env/
 paddle_gpu/
 
-# Videos folder
+# Media folder
+media/
 videos/
 
 # IDE

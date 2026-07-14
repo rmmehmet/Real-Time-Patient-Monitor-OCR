@@ -66,22 +66,19 @@ from paddleocr import PaddleOCR
 
 
 # ---------------------------------------------------------------------------
-# Ayarlar
+# Configuration
 # ---------------------------------------------------------------------------
 
-VIDEO_PATH = r"C:\Users\mehmet\Desktop\real-time-ocr\videos\MH Vitals.mp4"
+VIDEO_PATH = r"C:/Users/mehmet/Desktop/real-time-ocr/media/MH Vitals.mp4"
 
-# Performans icin: her kacinci frame'de OCR calistirilsin.
+# It determines how often (every N frames) PaddleOCR is run.
 PROCESS_EVERY_N_FRAMES = 1
 
-# GPU batching: tek ocr() cagrisi icinde bulunan tum metin kutularinin
-# recognizer'a kac tanesinin birlikte (tek batch'te) gonderilecegini
-# belirler. Bir frame'de genelde 4-10 arasi deger (HR, SpO2, RESP, NBP
-# vb.) bulunur; bu sayiyi olasi maksimum kutu sayisindan biraz yuksek
-# tutmak, hepsinin TEK batch'te islenmesini garantiler.
+# Maximum number of text boxes processed in a single recognition batch. 
+# Set slightly above the expected number of boxes per frame.
 REC_BATCH_NUM = 16
 
-# Gorsellestirme icin her renk kanalinin kutu rengi (BGR)
+# For each detected text box, the color used to draw the bounding box and text.
 CHANNEL_DRAW_COLOR = {
     "green": (0, 255, 0),
     "yellow": (0, 255, 255),
@@ -92,16 +89,16 @@ CHANNEL_DRAW_COLOR = {
 
 
 # ---------------------------------------------------------------------------
-# HSV renk maskeleme (repo'daki pre_processing.py ile birebir ayni araliklar)
+# HSV color masking functions
 # ---------------------------------------------------------------------------
 
 def hsv_conversion(image: np.ndarray) -> np.ndarray:
-    """BGR goruntuyu HSV'ye cevirir."""
+    """Converts a BGR image to HSV."""
     return cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
 
 
 def get_green_mask(hsv_frame: np.ndarray, image: np.ndarray) -> np.ndarray:
-    """Yesil renk araligindaki pikselleri birakir, gerisini siyaha boyar."""
+    """Green color range pixels are kept, others are set to black."""
     low_green = np.array([50, 25, 25])
     high_green = np.array([70, 255, 255])
     mask = cv2.inRange(hsv_frame, low_green, high_green)
@@ -109,7 +106,7 @@ def get_green_mask(hsv_frame: np.ndarray, image: np.ndarray) -> np.ndarray:
 
 
 def get_yellow_mask(hsv_frame: np.ndarray, image: np.ndarray) -> np.ndarray:
-    """Sari renk araligindaki pikselleri birakir, gerisini siyaha boyar."""
+    """Yellow color range pixels are kept, others are set to black."""
     low_yellow = np.array([25, 80, 80])
     high_yellow = np.array([40, 255, 255])
     mask = cv2.inRange(hsv_frame, low_yellow, high_yellow)
@@ -117,11 +114,7 @@ def get_yellow_mask(hsv_frame: np.ndarray, image: np.ndarray) -> np.ndarray:
 
 
 def get_red_mask(hsv_frame: np.ndarray, image: np.ndarray) -> np.ndarray:
-    """
-    Kirmizi renk araligindaki pikselleri birakir, gerisini siyaha boyar.
-    Kirmizi HSV'de hue eksininin iki ucunda da bulundugu icin iki ayri
-    aralik birlestirilir (0-10 ve 170-180).
-    """
+    """Red color range pixels are kept, others are set to black."""
     low_red1 = np.array([0, 70, 50])
     high_red1 = np.array([10, 255, 255])
     low_red2 = np.array([170, 70, 50])
@@ -134,27 +127,33 @@ def get_red_mask(hsv_frame: np.ndarray, image: np.ndarray) -> np.ndarray:
 
 
 def get_white_mask(hsv_frame: np.ndarray, image: np.ndarray) -> np.ndarray:
-    """Beyaz/soluk renk araligindaki pikselleri birakir, gerisini siyaha boyar."""
+    """White color range pixels are kept, others are set to black."""
     low_white = np.array([0, 0, 168])
     high_white = np.array([172, 111, 255])
     mask = cv2.inRange(hsv_frame, low_white, high_white)
     return cv2.bitwise_and(image, image, mask=mask)
 
+def get_gray_mask(hsv_frame: np.ndarray, image: np.ndarray) -> np.ndarray:
+    """Gray color range pixels are kept, others are set to black."""
+    low_gray = np.array([0, 0, 108])
+    high_gray = np.array([180, 20, 127])
+    mask = cv2.inRange(hsv_frame, low_gray, high_gray)
+    return cv2.bitwise_and(image, image, mask=mask)
+
 
 def build_all_masks(frame: np.ndarray, active_channels: dict) -> dict:
     """
-    Bir frame icin, SADECE aktif olan renk kanallarinin maskelerini hesaplar.
+    Build  HSV color masks for all active channels.
 
-    Bir kanal kapatildiginda (active_channels[...] = False) o kanal icin
-    maske dahi hesaplanmaz; bu sayede kapali kanallar hem cizimden hem de
-    OCR'in gorecegi birlesik goruntuden tamamen dislanir (performans icin).
+    Disabled channels are skipped entirely, including mask generation,
+    so they are excluded from both visualization and OCR input.
 
     Args:
-        frame: Orijinal BGR video karesi.
+        frame: Original BGR frame from the video.
         active_channels: {"green": bool, "yellow": bool, "red": bool, "white": bool}
 
     Returns:
-        Sadece aktif kanallari iceren {kanal_adi: maskelenmis_goruntu} sozlugu.
+        Dictionary containing only the active channels: {channel_name: masked_image}.
     """
     hsv_frame = hsv_conversion(frame)
     builders = {
@@ -172,18 +171,18 @@ def build_all_masks(frame: np.ndarray, active_channels: dict) -> dict:
 
 def build_combined_mask(masks: dict, frame_shape: tuple) -> np.ndarray:
     """
-    Birden fazla renk maskesini TEK bir goruntude birlestirir (bitwise OR).
+    Combine multiple color masks into a single image (bitwise OR).
 
-    Bu, PaddleOCR'in det asamasini 4 kez degil 1 kez calistirmasini
-    saglayan ana optimizasyondur (ADIM 2).
+    This is the main optimization that allows PaddleOCR to run its detection step
+    only once instead of four times (Step 2).
 
     Args:
-        masks: build_all_masks ciktisi (aktif kanallarin maskeleri).
-        frame_shape: Orijinal frame'in (h, w, 3) seklinde boyutu; hicbir
-            kanal aktif degilse bos bir goruntu dondurmek icin kullanilir.
+        masks: Output of build_all_masks (active channels' masks).
+        frame_shape: Original frame's dimensions (h, w, 3); used to return an empty image
+            if no channels are active.
 
     Returns:
-        Tum aktif renklerin birlesimini iceren tek bir BGR goruntu.
+        Combined image containing all active color channels.
     """
     if not masks:
         return np.zeros(frame_shape, dtype=np.uint8)
@@ -196,18 +195,17 @@ def build_combined_mask(masks: dict, frame_shape: tuple) -> np.ndarray:
 
 def classify_channel(masks: dict, cx: int, cy: int) -> str:
     """
-    Bir tespit kutusunun merkez noktasinin, orijinal (birlesim ONCESI)
-    renk maskelerinden hangisinde "dolu" (siyah olmayan) oldugunu bularak
-    o kutunun hangi renk kanaligina ait oldugunu belirler.
+    Determine which color channel a detected text box belongs to by checking
+    the pixel at its center (cx, cy) in the original masks.
 
     Args:
-        masks: build_all_masks ciktisi (aktif kanallarin maskeleri).
-        cx: Kutu merkezinin x koordinati.
-        cy: Kutu merkezinin y koordinati.
+        masks: Output of build_all_masks (active channels' masks).
+        cx, cy: Center coordinates of the detected text box.
+
 
     Returns:
-        Eslesen kanal adi ("green"/"yellow"/"red"/"white"), hicbiri
-        eslesmezse "unknown".
+        The name of the channel ("green", "yellow", "red", "white") or "unknown"
+        if the center pixel does not belong to any active mask.
     """
     for name, masked_image in masks.items():
         h, w = masked_image.shape[:2]
@@ -217,25 +215,28 @@ def classify_channel(masks: dict, cx: int, cy: int) -> str:
 
 
 # ---------------------------------------------------------------------------
-# PaddleOCR olusturma ve calistirma
+# Create PaddleOCR engine and run OCR on combined image
 # ---------------------------------------------------------------------------
 
 def _create_ocr_engine() -> PaddleOCR:
     """
-    PaddleOCR nesnesini olusturur.
+    Create a PaddleOCR instance.
 
-    ONEMLI parametreler:
-        use_angle_cls=False -> aci siniflandirma modeli KAPALI (ADIM 1).
-        rec_batch_num=REC_BATCH_NUM -> recognizer'a kutulari tek seferde
-            batch halinde gondermesi icin (ADIM 3 / GPU batching).
+    IMPORTANT parameters:
+        use_angle_cls=False -> angle classification model is CLOSED (STEP 1).
+        rec_batch_num=REC_BATCH_NUM -> send boxes to the recognizer in a batch
+            format (STEP 3 / GPU batching).
 
-    Farkli PaddleOCR surumlerinde constructor parametreleri degisebilir;
-    bu fonksiyon once "zengin" parametre setiyle dener, TypeError alirsa
-    daha az parametreye duser. use_angle_cls=False her denemede sabit
-    tutulur; rec_batch_num sadece desteklendigi surumlerde uygulanir.
+    Different PaddleOCR versions may have varying constructor parameters;
+    this function first attempts with a "rich" parameter set, and if a TypeError is raised,
+    it falls back to fewer parameters. use_angle_cls=False is kept constant across attempts;
+    rec_batch_num is only applied in supported versions.
+
+    Args:
+        None
 
     Returns:
-        Kullanima hazir PaddleOCR nesnesi.
+        A configured PaddleOCR instance.
     """
     try:
         return PaddleOCR(
@@ -257,26 +258,26 @@ def _create_ocr_engine() -> PaddleOCR:
 
 def run_paddleocr(ocr_engine: PaddleOCR, combined_image: np.ndarray) -> list:
     """
-    Birlesik (4 rengin OR'lanmis hali) goruntu uzerinde PaddleOCR'in
-    ocr() fonksiyonunu TEK SEFER calistirir. Bu cagri hem detection
-    (bbox) hem de recognition (metin + skor) islemini birlikte yapar;
-    recognition asamasinda bulunan tum kutular rec_batch_num sayesinde
-    GPU'da batch halinde islenir.
+    Run PaddleOCR on the combined image.
 
     Args:
-        ocr_engine: Onceden olusturulmus PaddleOCR nesnesi.
-        combined_image: Aktif renk kanallarinin birlesimini iceren
-            (kanal disindaki her seyin siyah oldugu) BGR goruntu.
+        ocr_engine: A pre-configured PaddleOCR instance.
+        combined_image: A combined image containing the active color channels
+            (all other areas are black).
 
     Returns:
-        Her biri (bbox, text, confidence) formatinda liste. bbox, 4 kose
-        noktasindan olusan bir listedir: [[x1,y1],[x2,y2],[x3,y3],[x4,y4]]
-        Hicbir metin bulunamazsa bos liste doner.
+        A list of tuples containing the bounding box, recognized text, and confidence.
+    
+    Returns:
+        A list of tuples containing the bounding box, recognized text, and confidence.
+        Each tuple is in the format (bbox, text, confidence).
+        The bounding box is a list of 4 points: [[x1,y1],[x2,y2],[x3,y3],[x4,y4]]
+        If no text is found, an empty list is returned.
     """
     try:
         raw_result = ocr_engine.ocr(combined_image, cls=False)
     except TypeError:
-        # Bazi surumlerde 'cls' parametresi kaldirilmis olabilir.
+        # Some PaddleOCR versions may not support the cls parameter; try without it.
         raw_result = ocr_engine.ocr(combined_image)
 
     if not raw_result or raw_result[0] is None:
@@ -291,14 +292,13 @@ def run_paddleocr(ocr_engine: PaddleOCR, combined_image: np.ndarray) -> list:
 
 def annotate_frame(output: np.ndarray, results: list, masks: dict) -> None:
     """
-    PaddleOCR sonuclarini (det kutusu + rec metni), her kutunun ait
-    oldugu renk kanaliyla eslesen renkte frame uzerine cizer.
+    Annotate the frame with PaddleOCR results (detection boxes + recognized text), 
+    using colors that match each box's associated color channel.
 
     Args:
-        output: Uzerine cizim yapilacak goruntu (yerinde degistirilir).
-        results: run_paddleocr ciktisi.
-        masks: build_all_masks ciktisi (kutunun hangi kanala ait
-            oldugunu belirlemek icin kullanilir).
+        output: The image on which to draw (modified in place).
+        results: The output from run_paddleocr.
+        masks: The output from build_all_masks (used to determine which color channel each bounding box belongs to).
     """
     for bbox, text, confidence in results:
         points = np.array(bbox, dtype=np.int32)
@@ -316,19 +316,18 @@ def annotate_frame(output: np.ndarray, results: list, masks: dict) -> None:
             cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 1, cv2.LINE_AA,
         )
 
-
 # ---------------------------------------------------------------------------
-# Ana dongu
+# Main loop for real-time video processing
 # ---------------------------------------------------------------------------
 
 def main() -> None:
-    """Video uzerinde gercek zamanli renk-maskeli PaddleOCR testini calistirir."""
-    print("PaddleOCR yukleniyor (ilk calistirmada model indirilebilir)...")
+    """Video processing loop: read frames, apply color masks, run PaddleOCR, and annotate."""
+    print("PaddleOCR loading (first time may download model)...")
     ocr_engine = _create_ocr_engine()
 
     cap = cv2.VideoCapture(VIDEO_PATH)
     if not cap.isOpened():
-        raise RuntimeError(f"Video acilamadi: {VIDEO_PATH}")
+        raise RuntimeError(f"Video could not be opened: {VIDEO_PATH}")
 
     active_channels = {"green": True, "yellow": True, "red": True, "white": True}
     key_to_channel = {ord("1"): "green", ord("2"): "yellow", ord("3"): "red", ord("4"): "white"}
@@ -337,13 +336,13 @@ def main() -> None:
     frame_index = 0
     prev_time = time.time()
 
-    cv2.namedWindow("PaddleOCR - Renk Maskeli Det+Rec", cv2.WINDOW_NORMAL)
+    cv2.namedWindow("PaddleOCR - Det+Rec with color mask", cv2.WINDOW_NORMAL)
 
     while True:
         if not paused:
             ok, frame = cap.read()
             if not ok:
-                print("Video bitti veya okunamadi.")
+                print("Video finished or could not be read.")
                 break
             frame_index += 1
 
@@ -358,13 +357,13 @@ def main() -> None:
         now = time.time()
         fps = 1.0 / max(now - prev_time, 1e-6)
         prev_time = now
-        status = "DURAKLATILDI" if paused else f"FPS: {fps:.1f}"
+        status = "PAUSED" if paused else f"FPS: {fps:.1f}"
         cv2.putText(output, status, (10, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 255), 2, cv2.LINE_AA)
 
         active_str = " ".join(f"{k}:{'ON' if v else 'off'}" for k, v in active_channels.items())
         cv2.putText(output, active_str, (10, 45), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1, cv2.LINE_AA)
 
-        cv2.imshow("PaddleOCR - Renk Maskeli Det+Rec", output)
+        cv2.imshow("PaddleOCR - Det+Rec with color mask", output)
 
         key = cv2.waitKey(1) & 0xFF
         if key == ord("q"):
