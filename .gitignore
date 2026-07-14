@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+
+# Virtual environments
+venv/
+.venv/
+env/
+paddle_gpu/
+
+# Videos folder
+videos/
+
+# IDE
+.vscode/
+.idea/
+.qodo/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# Model checkpoints (isteğe bağlı)
+*.pth
+*.pt
+*.onnx
+*.rknn
+
+# Sample Github Projects
+sample-project/
