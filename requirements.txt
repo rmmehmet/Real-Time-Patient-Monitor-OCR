@@ -1,0 +1,12 @@
+# PC / gelistirme ortami (backend="paddle")
+opencv-python
+numpy
+paddlepaddle        # GPU icin: paddlepaddle-gpu
+paddleocr
+
+# RK3576 uzerinde (backend="rknn") asagidakiler yerine gecer:
+# opencv-python (veya opencv-python-headless, ekran yoksa)
+# numpy
+# rknn-toolkit-lite2   (Rockchip'in resmi wheel'i, pip index'te olmayabilir;
+#                        Rockchip'in rknn-toolkit2 GitHub reposundan RK3576
+#                        icin uygun .whl indirilip kurulur)

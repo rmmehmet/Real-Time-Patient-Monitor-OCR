@@ -1,0 +1,64 @@
+# -*- coding: utf-8 -*-
+"""
+config.py
+=========
+Project configuration settings, including video source, OCR backend selection, and display options.
+"""
+
+from dataclasses import dataclass, field
+from typing import Dict, Tuple
+
+@dataclass
+class OCRConfig:
+    # --- Video Source ---
+    video_path: str = r"C:/Users/mehmet/Desktop/real-time-ocr/media/MH Vitals.mp4"
+    # RK3576 uzerinde canli kamera icin ornek: video_path = 0  (int index)
+    process_every_n_frames: int = 1
+
+    # --- OCR Backend Selection ---
+    backend: str = "paddle"  # "paddle" | "rknn"
+
+    # --- PaddleOCR Backend Settings ---
+    lang: str = "en"
+    use_angle_cls: bool = False
+    rec_batch_num: int = 16
+
+    # --- RKNN Backend Settings ---
+    rknn_det_model_path: str = ""   # e.g., "models/ch_PP-OCRv4_det.rknn"
+    rknn_rec_model_path: str = ""   # e.g., "models/ch_PP-OCRv4_rec.rknn"
+    rknn_rec_char_dict_path: str = ""  # Character dictionary for recognition output
+    rknn_target: str = "rk3576"     # rknn-toolkit2 export/runtime target (rk3566/rk3568/rk3588/rk3576)
+    rknn_core_mask: str = "AUTO"    # NPU core selection: "AUTO" | "0" | "1" | "2"
+
+    # --- Display Options ---
+    display: bool = True            # If True, show GUI window with annotated output; if False, run headless (e.g., on SBC).
+    save_output_path: str = ""      # If set, save annotated output to this .mp4 file (e.g., "output.mp4").
+    window_name: str = "OCR - Det+Rec with color mask"
+
+
+CHANNEL_DRAW_COLOR: Dict[str, Tuple[int, int, int]] = {
+    "green": (0, 255, 0),
+    "yellow": (0, 255, 255),
+    "red": (0, 0, 255),
+    "white": (255, 255, 255),
+    "gray": (128, 128, 128),
+    "unknown": (180, 180, 180),
+}
+
+ACTIVE_CHANNELS_DEFAULT: Dict[str, bool] = {
+    "green": True,
+    "yellow": True,
+    "red": True,
+    "white": True,
+    "gray": True,
+}
+
+# Key mappings for toggling color channels (only meaningful when GUI is enabled and display is on).
+
+KEY_TO_CHANNEL = {
+    ord("1"): "green",
+    ord("2"): "yellow",
+    ord("3"): "red",
+    ord("4"): "white",
+    ord("5"): "gray",
+}

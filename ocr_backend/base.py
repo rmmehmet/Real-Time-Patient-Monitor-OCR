@@ -1,0 +1,57 @@
+# -*- coding: utf-8 -*-
+"""
+ocr_backend/base.py
+====================
+All OCR backends (PaddleOCR, RKNN, TFLite, etc.) must inherit
+from this abstract base class and implement the infer() method.
+The purpose of this abstraction is to allow code in pipeline.py, color_masks.py,
+annotate.py, etc. to remain unchanged and independent of the underlying OCR engine
+(PaddleOCR for PC/development or RKNN running on the NPU of RK3576).
+
+This file is not meant to be run directly; it is imported by ocr_backend/__init__.py
+
+New backends can be added by following these steps:
+    1. Create a new backend class in ocr_backend/ (e.g., TFLiteBackend.py) that inherits from OCRBackend and implements the infer() method.
+    2. get_backend() function in this file should be updated to include the new backend option.
+    3. config.py should be updated to include any new configuration options needed for the new backend.
+"""
+
+from abc import ABC, abstractmethod
+from typing import List, Tuple
+
+import numpy as np
+
+# bbox: [[x1,y1],[x2,y2],[x3,y3],[x4,y4]] seklinde 4 nokta
+BBox = List[List[float]]
+# (bbox, tanınan_metin, guven_skoru)
+OCRResult = Tuple[BBox, str, float]
+
+
+class OCRBackend(ABC):
+    """Detection + recognition backend interface. All backends must 
+    implement this interface."""
+
+    @abstractmethod
+    def infer(self, image: np.ndarray) -> List[OCRResult]:
+        """This method performs OCR inference on the provided image and returns
+        a list of OCR results.
+
+        Args:
+            image: Color image (BGR format) on which OCR is to be performed.
+
+        Returns:
+            [(bbox, text, confidence), ...] list. An empty list is returned if no 
+            text is detected.
+        """
+        raise NotImplementedError
+
+    def warmup(self) -> None:
+        """Optional: perform a warmup inference with a dummy image. This is useful for
+        reducing the initial latency in RKNN/NPU engines. The first inference is
+        generally slower, so this step is recommended for RK3576.
+        """
+        pass
+
+    def close(self) -> None:
+        """Optional: release resources (e.g., RKNN runtime.release())."""
+        pass
