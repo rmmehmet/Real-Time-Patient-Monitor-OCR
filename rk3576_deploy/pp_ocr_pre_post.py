@@ -1,7 +1,8 @@
 """
-PP-OCR (det + rec) pre/post-processing - PaddleOCR kaynak koduna BIREBIR sadik.
+PP-OCR (det + rec) pre/post-processing - PaddleOCR source code samples (logic) 
+are used, but the code is rewritten in a single file for RKNN deployment.
 
-Referans alinan PaddleOCR dosyalari (mantik olarak):
+Referenced PaddleOCR files (logically):
   - ppocr/data/imaug/operators.py          -> DecodeImage (img_mode=BGR!), DetResizeForTest
   - ppocr/postprocess/db_postprocess.py    -> DBPostProcess (pyclipper unclip, box_score_fast)
   - ppocr/data/imaug/rec_img_aug.py        -> resize_norm_img (rec preprocessing)
@@ -9,13 +10,15 @@ Referans alinan PaddleOCR dosyalari (mantik olarak):
   - tools/infer/predict_det.py             -> order_points_clockwise, clip_det_res,
                                                filter_tag_det_res
 
-KRITIK NOT - RENK KANALI:
-PaddleOCR'nin DecodeImage transform'u varsayilan olarak img_mode='BGR' kullanir.
-Yani hem det hem rec normalizasyonu (mean/std) DOGRUDAN BGR kanal sirasina
-uygulanir, RGB'ye HICBIR ZAMAN cevrilmez. Bu dosyada bilerek cv2.cvtColor
-cagirilMIYOR - bunu eklemek PaddleOCR'nin gercek davranisindan sapmaktir.
+Critical Note: Color Channel Order (BGR vs RGB)
+-------------------------------
+PaddleOCR's DecodeImage transform uses img_mode='BGR' by default.
+This means that both detection and recognition normalization (mean/std) is 
+applied DIRECTLY to the BGR channel order, and it is NEVER converted to RGB. 
+In this file, cv2.cvtColor is deliberately NOT called - adding 
+it would deviate from PaddleOCR's actual behavior.
 
-Bagimliliklar: pip install opencv-python numpy shapely pyclipper
+Dependencies: pip install opencv-python numpy shapely pyclipper
 """
 import math
 
@@ -25,15 +28,15 @@ import pyclipper
 from shapely.geometry import Polygon
 
 # ---------------------------------------------------------------------------
-# 0) ORTAK SABITLER (export ve inference ile AYNI olmak zorunda)
+# 0) Constants (Export and Inference Parameters)
 # ---------------------------------------------------------------------------
-DET_INPUT_SHAPE = (960, 960)  # (H, W) - RKNN icin sabit canvas boyutu
-REC_INPUT_SHAPE = (48, 320)   # (H, W) - RKNN icin sabit boyut
+DET_INPUT_SHAPE = (960, 960)  # (H, W) - Const dimensions for RKNN deployment (letterbox padding is applied)
+REC_INPUT_SHAPE = (48, 320)   # (H, W) - Const dimensions for RKNN deployment (letterbox padding is applied)
 
-DET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)  # BGR kanallarina DOGRUDAN uygulanir
+DET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)  # BGR channel order (PaddleOCR uses BGR, not RGB)
 DET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
 
-# PaddleOCR CLI varsayilanlari (det_db_thresh / det_db_box_thresh / det_db_unclip_ratio)
+# PaddleOCR CLI defaults (det_db_thresh / det_db_box_thresh / det_db_unclip_ratio)
 DB_THRESH = 0.3
 DB_BOX_THRESH = 0.6
 DB_UNCLIP_RATIO = 1.5
@@ -42,17 +45,34 @@ DB_MIN_SIZE = 3
 
 
 # ---------------------------------------------------------------------------
-# 1) DETECTION PREPROCESS - DetResizeForTest mantigi + RKNN icin letterbox
+#1) DETECTION PREPROCESS - DetResizeForTest logic + letterbox for RKNN# 
 # ---------------------------------------------------------------------------
-# Orijinal PaddleOCR'da (resize_image_type0) aspect ratio korunarak resize
-# edilir ve modele DEGISKEN boyutta girdi verilir (fully-convolutional DB
-# agi herhangi bir 32'nin kati boyutu kabul eder). RKNN NPU ise SABIT input
-# shape istedigi icin, aspect ratio'yu koruyoruz + 960x960 sabit canvas'a
-# sag/alt bosluk (letterbox padding) ile yerlestiriyoruz. Postprocess bu
-# yuzden sadece "gercek icerigin oldugu" resize_h x resize_w bolgesini
-# kullanacak (padding bolgesi hic ise dahil edilmiyor) - bu sayede matematik
-# orijinal PaddleOCR mapping'i ile birebir ayni sonucu verir.
+# In the original PaddleOCR (resize_image_type0), the image is resized while
+# preserving the aspect ratio, and the model receives input of VARIABLE
+# dimensions (the fully-convolutional DB network accepts any size that is a
+# multiple of 32). However, since the RKNN NPU requires a FIXED input shape,
+# we preserve the aspect ratio and place the image onto a fixed 960x960
+# canvas using letterbox padding (adding empty space to the right and bottom).
+# Consequently, the post-processing step utilizes only the `resize_h` x
+# `resize_w` region containing the actual content (the padded area is
+# completely excluded); this ensures the mathematical result matches the
+# original PaddleOCR mapping exactly.
 def det_preprocess(img_bgr: np.ndarray):
+    """PaddleOCR DetResizeForTest + letterbox padding for RKNN deployment.
+    The original DetResizeForTest resizes the image while preserving the aspect
+    ratio, but the RKNN NPU requires a fixed input shape. Therefore, we place the
+    resized image onto a fixed 960x960 canvas using letterbox padding (adding
+    empty space to the right and bottom). The post-processing step uses only the
+    `resize_h` x `resize_w` region containing the actual content (the padded area
+    is completely excluded); this ensures the mathematical result matches the
+    original PaddleOCR mapping exactly.
+    
+    Args:
+        img_bgr (np.ndarray): Input image in BGR format.
+
+    Returns:
+        tuple: Preprocessed image and metadata.
+    """
     h0, w0 = img_bgr.shape[:2]
     canvas_h, canvas_w = DET_INPUT_SHAPE
 
@@ -66,7 +86,7 @@ def det_preprocess(img_bgr: np.ndarray):
     canvas[:resize_h, :resize_w, :] = resized
 
     img = canvas.astype(np.float32) / 255.0
-    img = (img - DET_MEAN) / DET_STD  # BGR uzerinde dogrudan - RGB donusumu YOK
+    img = (img - DET_MEAN) / DET_STD  # BGR channel order (PaddleOCR uses BGR, not RGB)
     img = img.transpose(2, 0, 1)      # HWC -> CHW
     img = np.expand_dims(img, 0)      # NCHW
     img = np.ascontiguousarray(img, dtype=np.float32)
@@ -76,9 +96,16 @@ def det_preprocess(img_bgr: np.ndarray):
 
 
 # ---------------------------------------------------------------------------
-# 2) DETECTION POSTPROCESS - DBPostProcess (PaddleOCR ile birebir)
+# 2) DETECTION POSTPROCESS - DBPostProcess
 # ---------------------------------------------------------------------------
 def _get_mini_boxes(contour):
+    """"Returns the minimum area rectangle for a contour and its shortest side length.
+    Args:
+        contour (np.ndarray): Input contour.
+
+    Returns:
+        tuple: Minimum area rectangle and shortest side length.
+    """
     bounding_box = cv2.minAreaRect(contour)
     points = sorted(list(cv2.boxPoints(bounding_box)), key=lambda x: x[0])
 
@@ -96,7 +123,16 @@ def _get_mini_boxes(contour):
 
 
 def _box_score_fast(pred_prob, box):
-    """box_score_fast: bbox icindeki ortalama olasiligi skor olarak kullan."""
+    """Calculates the mean score of the pixels inside a detected 
+    box on the probability map.
+    
+    Args:
+        pred_prob (np.ndarray): Probability map.
+        box (np.ndarray): Bounding box coordinates.
+
+    Returns:
+        float: Mean score of the pixels inside the box.
+    """
     h, w = pred_prob.shape[:2]
     box = box.copy()
     xmin = np.clip(np.floor(box[:, 0].min()).astype("int32"), 0, w - 1)
@@ -112,6 +148,15 @@ def _box_score_fast(pred_prob, box):
 
 
 def _unclip(box, unclip_ratio):
+    """Expands a detected box by a specified unclip ratio using pyclipper.
+    
+    Args:
+        box (np.ndarray): Bounding box coordinates.
+        unclip_ratio (float): Unclip ratio.
+
+    Returns:
+        np.ndarray: Expanded box coordinates.
+    """
     poly = Polygon(box)
     distance = poly.area * unclip_ratio / poly.length
     offset = pyclipper.PyclipperOffset()
@@ -119,9 +164,18 @@ def _unclip(box, unclip_ratio):
     expanded = np.array(offset.Execute(distance))
     return expanded
 
-
 def _boxes_from_bitmap(pred_prob, bitmap, dest_w, dest_h):
-    """PaddleOCR DBPostProcess.boxes_from_bitmap - box_type='quad', score_mode='fast'."""
+    """PaddleOCR DBPostProcess logic: Extracts boxes from the probability map and bitmap.
+    
+    Args:
+        pred_prob (np.ndarray): Probability map.
+        bitmap (np.ndarray): Binary bitmap of detected text regions.
+        dest_w (int): Destination width.
+        dest_h (int): Destination height.
+    Returns:
+        list: List of extracted boxes.
+        list: List of corresponding scores.
+    """
     height, width = bitmap.shape
 
     contours, _ = cv2.findContours((bitmap * 255).astype(np.uint8),
@@ -155,9 +209,14 @@ def _boxes_from_bitmap(pred_prob, bitmap, dest_w, dest_h):
         scores.append(score)
     return boxes, scores
 
-
 def _order_points_clockwise(pts):
-    """tools/infer/predict_det.py:order_points_clockwise ile birebir."""
+    """Orders the points of a quadrilateral in clockwise order 
+    starting from the top-left point.
+    Args:
+        pts (np.ndarray): Input points of shape (4, 2).
+    Returns:
+        np.ndarray: Points ordered in clockwise direction.
+    """
     rect = np.zeros((4, 2), dtype="float32")
     s = pts.sum(axis=1)
     rect[0] = pts[np.argmin(s)]
@@ -168,14 +227,13 @@ def _order_points_clockwise(pts):
     rect[3] = tmp[np.argmax(diff)]
     return rect
 
-
 def det_postprocess(pred: np.ndarray, meta: dict):
-    """
-    pred: model ciktisi - (1,1,960,960) / (1,960,960) / (960,960) olasilik haritasi
-    meta: det_preprocess'in dondurdugu dict (src_h, src_w, resize_h, resize_w)
-
-    Donus: her biri (4,2) float32 - orijinal goruntu koordinatlarinda, saat
-    yonunde siralanmis kutu listesi.
+    """PaddleOCR DBPostProcess logic: Extracts boxes from the probability map and bitmap.
+    Args:
+        pred (np.ndarray): Probability map from the detection model.
+        meta (dict): Metadata containing original and resized dimensions.
+    Returns:
+        list: List of extracted boxes.
     """
     if pred.ndim == 4:
         pred = pred[0, 0]
@@ -185,10 +243,10 @@ def det_postprocess(pred: np.ndarray, meta: dict):
     resize_h, resize_w = meta["resize_h"], meta["resize_w"]
     src_h, src_w = meta["src_h"], meta["src_w"]
 
-    # ONEMLI: letterbox padding bolgesini postprocess'e HIC sokmuyoruz -
-    # sadece gercek icerigin oldugu (resize_h x resize_w) bolgeyi kullaniyoruz,
-    # boylece width/height oranlamasi orijinal PaddleOCR mapping'i ile
-    # (bitmap boyutu == resize sonrasi boyut varsayimi) birebir tutarli olur.
+    # Important: We do NOT include the letterbox padding area in post-processing -
+    # we use only the region containing the actual content (resize_h x resize_w),
+    # ensuring that the width/height scaling remains perfectly consistent
+    # with the original PaddleOCR mapping (assuming bitmap size == post-resize size).
     pred_crop = pred[:resize_h, :resize_w]
     bitmap = (pred_crop > DB_THRESH).astype(np.uint8)
 
@@ -207,14 +265,19 @@ def det_postprocess(pred: np.ndarray, meta: dict):
         final_boxes.append(box.astype(np.float32))
     return final_boxes
 
-
 # ---------------------------------------------------------------------------
-# 3) TEXT CROP - get_rotate_crop_image (tools/infer/utility.py ile birebir)
+# 3) TEXT CROP - get_rotate_crop_image (tools/infer/utility.py)
 # ---------------------------------------------------------------------------
 def get_rotate_crop_image(img: np.ndarray, points: np.ndarray) -> np.ndarray:
-    """PaddleOCR'nin get_rotate_crop_image fonksiyonu - 4 nokta perspective
-    transform ile egik/donuk kutulari duzlestirir. cv2.boundingRect KULLANMAZ."""
-    assert points.shape == (4, 2), "points 4x2 olmali"
+    """Crops a rotated rectangle from the image based on the provided points.
+
+         Args:
+            img (np.ndarray): Input image.
+            points (np.ndarray): Coordinates of the rectangle's corners.
+        Returns:
+            np.ndarray: Cropped image.
+        """
+    assert points.shape == (4, 2), "points should be of shape (4, 2)"
     points = points.astype(np.float32)
 
     img_crop_width = int(max(
@@ -242,13 +305,22 @@ def get_rotate_crop_image(img: np.ndarray, points: np.ndarray) -> np.ndarray:
         dst_img = np.rot90(dst_img)
     return dst_img
 
-
 # ---------------------------------------------------------------------------
-# 4) RECOGNITION PREPROCESS - resize_norm_img ile birebir
+# 4) RECOGNITION PREPROCESS - resize_norm_img 
 # ---------------------------------------------------------------------------
 def rec_preprocess(crop_bgr: np.ndarray) -> np.ndarray:
-    """PaddleOCR ppocr/data/imaug/rec_img_aug.py + tools/infer/predict_rec.py
-    resize_norm_img fonksiyonuyla BIREBIR ayni (BGR->RGB donusumu YOK)."""
+    """Resizes and normalizes the cropped text image for recognition.
+    The image is resized to a fixed height (48) while preserving the aspect ratio.
+    If the resized width exceeds the maximum width (320), it is capped at 320.
+    The image is then normalized to the range [-1, 1] and padded to a
+    fixed size of (48, 320) with zeros.
+    
+    Args:
+        crop_bgr (np.ndarray): Cropped image in BGR format.
+
+    Returns:
+        np.ndarray: Preprocessed image.
+    """
     imgH, imgW = REC_INPUT_SHAPE  # (48, 320) - RKNN sabit shape
     h, w = crop_bgr.shape[:2]
     ratio = w / float(h)
@@ -270,12 +342,19 @@ def rec_preprocess(crop_bgr: np.ndarray) -> np.ndarray:
     padding_im = np.expand_dims(padding_im, 0)  # NCHW
     return np.ascontiguousarray(padding_im, dtype=np.float32)
 
-
 # ---------------------------------------------------------------------------
 # 5) CTC GREEDY DECODE
 # ---------------------------------------------------------------------------
 def ctc_greedy_decode(preds: np.ndarray, char_dict: list, blank_idx: int = 0):
-    """preds: (1, T, num_classes) -> metin + ortalama guven skoru."""
+    """Greedy decoding for CTC-based recognition models.
+    
+    Args:
+        preds (np.ndarray): Model predictions of shape (N, T, C) or (T, C).
+        char_dict (list): List of characters corresponding to class indices.
+        blank_idx (int): Index of the CTC blank token.
+        
+    Returns:
+        tuple: Decoded text and its confidence score."""
     if preds.ndim == 3:
         preds = preds[0]
     ids = preds.argmax(axis=1)

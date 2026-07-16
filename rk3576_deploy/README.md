@@ -11,7 +11,9 @@ modeller ve gerçek monitör videosuyla test edilmiş HSV+OCR script'i burada.
 | `rec.rknn` | Recognition modeli (Latin PP-OCRv3, FP16, sabit 48×320 giriş) |
 | `latin_dict.txt` | Recognition karakter sözlüğü (CTC decode için gerekli) |
 | `pp_ocr_pre_post.py` | Preprocessing/postprocessing fonksiyonları (export sırasında kullanılanla BİREBİR aynı olmalı — değiştirme) |
-| `infer_hsv_onnx_video.py` | Ana script — HSV renk maskeleme + det/rec inference + görselleştirme |
+| `hsv_mask.py` | HSV renk maskeleme (ana projenin `color_masks.py`'siyle aynı eşikler) |
+| `engines.py` | Motor sınıfları — `OnnxEngine` / `RknnSimEngine` / `BoardEngine` (`build_engine()` ile seçilir) |
+| `infer_hsv_onnx_video.py` | Giriş noktası — CLI + video döngüsü, yukarıdaki iki modülü birleştirir |
 
 ## Kartta çalıştırmadan önce kurulması gerekenler
 

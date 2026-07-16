@@ -2,25 +2,25 @@
 """
 paddle_to_onnx.py
 ====================
-PaddleOCR inference modelini (Paddle .pdmodel/.pdiparams) sabit-shape ONNX'e
-cevirir. Bu script, RK3576 kartina aktarilan det.rknn/rec.rknn modellerinin
-GERCEKTE hangi adimlarla uretildigini birebir yansitir.
+It converts the PaddleOCR inference model (Paddle .pdmodel/.pdiparams) to a fixed-shape ONNX model. 
+This script exactly reflects the actual names used when generating the det.rknn/rec.rknn 
+models deployed to the RK3576 board.
 
-Neden iki asamali (export + optimize)?
-    paddlepaddle 3.x ile gelen paddle2onnx surumu, --input_shape_dict
-    parametresini export komutundan kaldirdi. Bu yuzden once paddle2onnx CLI
-    ile DINAMIK shape'li ONNX export edilir, sonra ayri bir
-    'paddle2onnx.optimize' adimiyla giris shape'i SABITLENIR (RKNN dinamik
-    shape kabul etmedigi icin bu sabitleme sarttir).
+Why 2 steps?:
+    With PaddlePaddle 3.x, the `--input_shape` parameter was removed 
+    from the `paddle2onnx` export command. Consequently, an ONNX model with dynamic 
+    shapes is first exported using the `paddle2onnx` CLI, and the input shape 
+    is subsequently fixed via a separate `paddle2onnx.optimize` step 
+    (this step is mandatory because RKNN does not support dynamic shapes).
 
-KULLANIM:
+Usage:
     python paddle_to_onnx.py \
         --det-model-dir ./Multilingual_PP-OCRv4_det_infer \
         --rec-model-dir ./latin_PP-OCRv4_rec_infer \
         --det-onnx-out ./onnx_out/det.onnx \
         --rec-onnx-out ./onnx_out/rec.onnx
 
-Varsayilan giris boyutlari (kartta calisan modellerle AYNI):
+Default input dimensions (SAME as models running on the card):
     Detection:   1x3x960x960
     Recognition: 1x3x48x320
 """
@@ -34,16 +34,16 @@ REC_INPUT_SHAPE = (48, 320)    # (H, W)
 
 
 def export_to_onnx(model_dir: str, save_file: str, input_shape: tuple) -> None:
-    """paddle2onnx ile dinamik shape export edip, paddle2onnx.optimize ile
-    giris shape'ini sabitler.
+    """Exports with a dynamic shape using 
+    paddle2onnx, then fixes the input shape using paddle2onnx.optimize.
 
     Args:
-        model_dir: inference.pdmodel + inference.pdiparams iceren klasor.
-        save_file: uretilecek .onnx dosyasinin yolu.
-        input_shape: (H, W) - modelin sabitlenecek giris tensor boyutu.
+        model_dir: inference.pdmodel + inference.pdiparams folder.
+        save_file: path to the output .onnx file.
+        input_shape: (H, W) - the fixed input tensor dimensions.
 
     Raises:
-        RuntimeError: paddle2onnx export ya da optimize adimi basarisiz olursa.
+        RuntimeError: if the export or optimization steps fail.
     """
     Path(save_file).parent.mkdir(parents=True, exist_ok=True)
     h, w = input_shape
@@ -63,7 +63,7 @@ def export_to_onnx(model_dir: str, save_file: str, input_shape: tuple) -> None:
     print(result.stdout)
     if result.returncode != 0:
         print(result.stderr)
-        raise RuntimeError(f"paddle2onnx export basarisiz (returncode={result.returncode})")
+        raise RuntimeError(f"paddle2onnx export failed (returncode={result.returncode})")
 
     optimize_cmd = [
         sys.executable, "-m", "paddle2onnx.optimize",
@@ -76,15 +76,15 @@ def export_to_onnx(model_dir: str, save_file: str, input_shape: tuple) -> None:
     print(result.stdout)
     if result.returncode != 0:
         print(result.stderr)
-        raise RuntimeError(f"paddle2onnx.optimize basarisiz (returncode={result.returncode})")
+        raise RuntimeError(f"paddle2onnx.optimize failed (returncode={result.returncode})")
 
-    print(f"-> {save_file} yazildi (sabit giris: 1x3x{h}x{w})")
+    print(f"-> {save_file} written (const input: 1x3x{h}x{w})")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--det-model-dir", required=True, help="Detection Paddle inference model klasoru")
-    parser.add_argument("--rec-model-dir", required=True, help="Recognition Paddle inference model klasoru")
+    parser.add_argument("--det-model-dir", required=True, help="Detection Paddle inference model folder")
+    parser.add_argument("--rec-model-dir", required=True, help="Recognition Paddle inference model folder")
     parser.add_argument("--det-onnx-out", default="./onnx_out/det.onnx")
     parser.add_argument("--rec-onnx-out", default="./onnx_out/rec.onnx")
     parser.add_argument("--det-input-shape", nargs=2, type=int, default=list(DET_INPUT_SHAPE), metavar=("H", "W"))
