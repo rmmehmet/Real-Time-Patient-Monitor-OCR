@@ -1,12 +1,10 @@
-# PC / gelistirme ortami (backend="paddle")
+# for package installation in PC / development environment 
 opencv-python
 numpy
-paddlepaddle        # GPU icin: paddlepaddle-gpu
+paddlepaddle        # : paddlepaddle for GPU: paddle-gpu
 paddleocr
 
-# RK3576 uzerinde (backend="rknn") asagidakiler yerine gecer:
-# opencv-python (veya opencv-python-headless, ekran yoksa)
+# RK3576 onbord inference engine (RKNN/NPU) installation
+# opencv-python (if have not screen display, install opencv-python-headless)
 # numpy
-# rknn-toolkit-lite2   (Rockchip'in resmi wheel'i, pip index'te olmayabilir;
-#                        Rockchip'in rknn-toolkit2 GitHub reposundan RK3576
-#                        icin uygun .whl indirilip kurulur)
+# rknn-toolkit-lite2   (Rockchip RKNN/NPU inference engine)

@@ -13,6 +13,8 @@ paddle_gpu/
 # Media folder
 media/
 videos/
+*.mp4
+docs/
 
 # IDE
 .vscode/
@@ -37,3 +39,8 @@ sample-project/
 
 # Claude.ai
 CLAUDE.md
+.claude/
+
+# RKNN Models and Model Files
+*.rknn
+*.txt
