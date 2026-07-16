@@ -21,9 +21,9 @@ from typing import List, Tuple
 
 import numpy as np
 
-# bbox: [[x1,y1],[x2,y2],[x3,y3],[x4,y4]] seklinde 4 nokta
+# bbox: [[x1,y1],[x2,y2],[x3,y3],[x4,y4]] 
 BBox = List[List[float]]
-# (bbox, tanınan_metin, guven_skoru)
+# (bbox, text, confidence)
 OCRResult = Tuple[BBox, str, float]
 
 

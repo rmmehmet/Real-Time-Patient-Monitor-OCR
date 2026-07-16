@@ -95,8 +95,8 @@ def get_gray_mask(hsv_frame: np.ndarray, image: np.ndarray) -> np.ndarray:
     Returns:
         The masked image for the gray color channel.
     """
-    low_gray = np.array([0, 0, 108])
-    high_gray = np.array([180, 20, 127])
+    low_gray = np.array([0, 0, 115])
+    high_gray = np.array([180, 25, 135])
     mask = cv2.inRange(hsv_frame, low_gray, high_gray)
     return cv2.bitwise_and(image, image, mask=mask)
 
