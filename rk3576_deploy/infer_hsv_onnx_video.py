@@ -18,7 +18,13 @@ Akis (ana projenin pipeline.py + color_masks.py mantigiyla BIREBIR ayni):
        ana proje de boyle yapiyor: sadece renkli metin taniniyor, arka plandaki
        tesadufen benzer metin yok sayiliyor).
     4) Her kirpmayi rec modeline ver, CTC decode ile metni cikar.
-    5) Kutu+metni orijinal frame uzerine ciz, goster/kaydet.
+    5) Guven skoru --min-confidence altindaysa kutuyu at - dalga formu
+       (EKG/Pleth/CO2 egrisi) gibi HSV maskesine yakalanip yanlislikla
+       "metin" sanilan kutular recognizer tarafindan zaten dusuk guvenle
+       isaretleniyor (gercek metinlerin hicbiri bu kadar dusuk cikmiyor),
+       bu yuzden statik ROI'ye ya da monitore ozel bir geometriye gerek
+       kalmadan, tum monitor markalarinda gecerli tek bir esikle elenebiliyor.
+    6) Kutu+metni orijinal frame uzerine ciz, goster/kaydet.
 
 Pre/post-processing fonksiyonlari bu klasordeki pp_ocr_pre_post.py'den AYNEN
 kullanilir (export/build sirasinda kullanilan sabitlerle - DET_INPUT_SHAPE,
@@ -70,9 +76,19 @@ from pp_ocr_pre_post import (
 ACTIVE_CHANNELS_DEFAULT = {"green": True, "yellow": True, "red": True, "white": True, "gray": True}
 KEY_TO_CHANNEL = {ord("1"): "green", ord("2"): "yellow", ord("3"): "red", ord("4"): "white", ord("5"): "gray"}
 
+# Gercek monitor goruntusunde olculdu: dalga formu (EKG/Pleth/CO2 egrisi)
+# kaynakli sahte kutular recognizer'dan hep dusuk guven aliyor (0.11-0.50),
+# gercek metinlerin en dusugu bile bu esigin uzerinde kaliyor (bkz. sohbet
+# gecmisindeki gercek olcum: '29' 0.627, '1mV' 0.673 - en yakin gercekler).
+MIN_CONFIDENCE_DEFAULT = 0.6
 
-def process_frame(frame, engine, char_dict, active_channels):
+
+def process_frame(frame, engine, char_dict, active_channels, min_confidence=MIN_CONFIDENCE_DEFAULT):
     """Tek bir kareyi isler: HSV maske -> det -> (crop + rec) x kutu -> annotate.
+
+    Args:
+        min_confidence: bu degerin altindaki guven skoruna sahip kutular
+            cizilmez (dalga formu gibi sahte tespitleri elemek icin).
 
     Returns:
         Kutu/metin cizilmis, orijinal frame boyutunda BGR goruntu.
@@ -91,7 +107,7 @@ def process_frame(frame, engine, char_dict, active_channels):
         rec_input = rec_preprocess(crop)
         rec_out = engine.run_rec(rec_input)
         text, conf = ctc_greedy_decode(rec_out, char_dict)
-        if not text:
+        if not text or conf < min_confidence:
             continue
         pts = box.astype(np.int32)
         cv2.polylines(output, [pts], True, (0, 255, 0), 2)
@@ -116,6 +132,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--char-dict", required=True, help="latin_dict.txt / ppocr_keys_v1.txt")
     parser.add_argument("--save", default=None, help="Kaydedilecek .mp4 yolu (opsiyonel)")
     parser.add_argument("--no-display", action="store_true", help="GUI penceresi acma (WSL/board headless icin)")
+    parser.add_argument(
+        "--min-confidence", type=float, default=MIN_CONFIDENCE_DEFAULT,
+        help=f"Bu guvenin altindaki kutular cizilmez (varsayilan: {MIN_CONFIDENCE_DEFAULT}) - "
+             "dalga formu gibi sahte tespitleri elemek icin",
+    )
     return parser.parse_args()
 
 
@@ -149,7 +170,7 @@ def main() -> None:
                     print("Video bitti / kamera koptu.")
                     break
 
-            output = process_frame(frame, engine, char_dict, active_channels)
+            output = process_frame(frame, engine, char_dict, active_channels, args.min_confidence)
 
             now = time.time()
             fps = 1.0 / max(now - prev_time, 1e-6)
