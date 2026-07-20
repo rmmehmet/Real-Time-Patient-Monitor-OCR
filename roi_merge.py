@@ -35,7 +35,7 @@ from typing import Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 import numpy as np
 
-from color_masks import build_all_masks, classify_channel
+from color_masks import build_all_masks
 
 # All channels are considered "active" here regardless of what the user has
 # toggled on/off: `image` is already the pipeline's color-combined frame, so a
@@ -51,6 +51,10 @@ DEFAULT_VALUE_AREA_RATIO = 3.0       # rule 2: minimum area(bigger)/area(smaller
                                        # label/value split at all (measured on real footage: true splits show
                                        # 4-6x jumps; two same-role boxes - two labels, or two values - don't)
 DEFAULT_MAX_MATCH_DISTANCE = None    # rule 3: optional cap (pixels) on label<->value center distance; None = no cap
+DEFAULT_MIN_FILL_RATIO = 0.08         # rule 1: minimum (matching color pixels / bbox area) to count as real text -
+                                       # rejects graph-line false positives (measured on real footage: an ECG trace
+                                       # detected as "text" filled only ~3% of its bounding box; every real label/
+                                       # value box filled 18-39%)
 
 
 class RoiBox(NamedTuple):
@@ -75,13 +79,46 @@ def _to_roi_box(index: int, quad: np.ndarray) -> RoiBox:
     return RoiBox(index, x1, y1, width, height, width * height, (x1 + x2) // 2, (y1 + y2) // 2)
 
 
-def group_rois_by_color(boxes: Sequence[np.ndarray], image: np.ndarray) -> Dict[str, List[RoiBox]]:
+def _classify_with_fill_ratio(masks: Dict[str, np.ndarray], x1: int, y1: int, x2: int, y2: int) -> Tuple[str, float]:
+    """Like color_masks.classify_channel, but also returns the winning
+    channel's fill ratio (matching pixels / box area). classify_channel alone
+    can't tell solid text apart from a thin graph-line trace that happens to
+    cross a wide bounding box - a waveform trace detected as "text" fills only
+    a few percent of its box, while real text fills a much larger fraction."""
+    if not masks:
+        return "unknown", 0.0
+
+    h, w = next(iter(masks.values())).shape[:2]
+    x1c, y1c = max(0, min(int(x1), w - 1)), max(0, min(int(y1), h - 1))
+    x2c, y2c = max(0, min(int(x2), w - 1)), max(0, min(int(y2), h - 1))
+    if x2c < x1c or y2c < y1c:
+        return "unknown", 0.0
+
+    area = (x2c - x1c + 1) * (y2c - y1c + 1)
+    best_name, best_count = "unknown", 0
+    for name, mask in masks.items():
+        count = int(np.count_nonzero(mask[y1c:y2c + 1, x1c:x2c + 1]))
+        if count > best_count:
+            best_count, best_name = count, name
+    return best_name, (best_count / area if area else 0.0)
+
+
+def group_rois_by_color(
+    boxes: Sequence[np.ndarray], image: np.ndarray, min_fill_ratio: float = DEFAULT_MIN_FILL_RATIO
+) -> Dict[str, List[RoiBox]]:
     """Rule 1: computes x/y/width/height/area/center_x/center_y for every
-    detector box and groups them by HSV color channel - classify_channel()
-    votes over each box's own region (not just its center point), the same
-    robust classification annotate.py uses for on-screen box coloring.
+    detector box and groups them by HSV color channel - classification votes
+    over each box's own region (not just its center point), the same robust
+    approach annotate.py uses for on-screen box coloring.
+
     Boxes that don't land in any active color ("unknown") are dropped
     entirely; a box with no known color can't be a label or value candidate.
+    So is a box whose winning color only fills a small fraction of its
+    bounding box (below `min_fill_ratio`) - real label/value text fills a
+    solid chunk of its box, while a waveform trace (ECG/Pleth/CO2) that gets
+    detected as a false-positive "text" box only fills a thin sliver of the
+    wide box the detector drew around it. Confirmed on real footage: an ECG
+    trace box filled ~3% of its area vs 18-39% for every real text box.
     """
     rois = [_to_roi_box(i, box) for i, box in enumerate(boxes)]
     if not rois:
@@ -90,8 +127,8 @@ def group_rois_by_color(boxes: Sequence[np.ndarray], image: np.ndarray) -> Dict[
     masks = build_all_masks(image, _ALL_CHANNELS_ACTIVE)
     groups: Dict[str, List[RoiBox]] = {}
     for roi in rois:
-        color = classify_channel(masks, roi.x, roi.y, roi.x + roi.width, roi.y + roi.height)
-        if color == "unknown":
+        color, fill_ratio = _classify_with_fill_ratio(masks, roi.x, roi.y, roi.x + roi.width, roi.y + roi.height)
+        if color == "unknown" or fill_ratio < min_fill_ratio:
             continue
         groups.setdefault(color, []).append(roi)
     return groups
@@ -196,7 +233,7 @@ def prepare_ocr_rois(
     image: np.ndarray,
     value_area_ratio: float = DEFAULT_VALUE_AREA_RATIO,
     max_match_distance: Optional[float] = DEFAULT_MAX_MATCH_DISTANCE,
-) -> List[Tuple[int, int]]:
+) -> Tuple[List[Tuple[int, int]], List[int]]:
     """Entry point: group_rois_by_color -> classify_value_label_rois ->
     match_labels_with_values, per color group.
 
@@ -209,18 +246,37 @@ def prepare_ocr_rois(
             constants above.
 
     Returns:
-        A flat list of (label_box_index, value_box_index) - positions into
-        the original `boxes` sequence. Only boxes appearing here are worth
-        cropping and recognizing; everything else was either the wrong color,
-        had no size contrast to classify as label/value, or found no
-        plausible partner.
+        (pairs, passthrough) where:
+          - pairs: a flat list of (label_box_index, value_box_index) -
+            positions into the original `boxes` sequence.
+          - passthrough: box indices from any color group where
+            classify_value_label_rois() found NO value candidate at all -
+            i.e. nothing in that group looked confidently bigger than
+            everything else. This happens when the detector already fused a
+            label and its value into ONE box itself (confirmed on real
+            footage: NIBP readings like "Sys.122/80" are detected as a single
+            box, so there's no second box to pair with) - in that case there
+            is no meaningful label/value split to make, so every box in that
+            group is still worth recognizing on its own rather than being
+            silently dropped. A color group that DID find a split only sends
+            its matched pairs onward; its unmatched leftovers (e.g. an alarm
+            limit with no plausible value partner) are intentionally still
+            dropped - passthrough only rescues groups with no split at all.
+
+    Only boxes appearing in `pairs` or `passthrough` are worth cropping and
+    recognizing; everything else was either the wrong color, or an unmatched
+    label/value in a group that otherwise found a confident split.
     """
     pairs: List[Tuple[int, int]] = []
+    passthrough: List[int] = []
     for color_rois in group_rois_by_color(boxes, image).values():
         values, labels = classify_value_label_rois(color_rois, value_area_ratio)
+        if not values:
+            passthrough.extend(r.index for r in color_rois)
+            continue
         for label, value in match_labels_with_values(labels, values, max_match_distance):
             pairs.append((label.index, value.index))
-    return pairs
+    return pairs, passthrough
 
 
 def build_label_value_output(pairs: Sequence[Tuple[int, int]], texts: Mapping[int, str]) -> Dict[str, str]:

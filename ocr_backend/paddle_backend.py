@@ -96,22 +96,26 @@ class PaddleOCRBackend(OCRBackend):
             return []
 
         with measure("ROI Merge"):
-            pairs = prepare_ocr_rois(
+            pairs, passthrough = prepare_ocr_rois(
                 dt_boxes,
                 image,
                 value_area_ratio=self._roi_value_area_ratio,
                 max_match_distance=self._roi_max_match_distance,
             )
 
-        if not pairs:
+        if not pairs and not passthrough:
             self.last_vitals = {}
             return []
 
-        # Only boxes that ended up in a matched (label, value) pair are worth
-        # cropping/recognizing at all - everything else the detector found
-        # (unmatched labels, unmatched values, non-vital-sign text) is dropped
+        # Boxes in a matched (label, value) pair, PLUS any color group's boxes
+        # where prepare_ocr_rois() found no value/label split at all (e.g. the
+        # detector already fused a label+value into one box itself, like NIBP's
+        # "Sys.122/80") - those are still recognized standalone rather than
+        # silently dropped, they just won't appear in the {label: value} dict
+        # below since they're not part of a pair. Everything else the detector
+        # found (unmatched labels/values in a group that DID split) is dropped
         # here, before recognition ever runs on it.
-        needed_indices = sorted({idx for pair in pairs for idx in pair})
+        needed_indices = sorted({idx for pair in pairs for idx in pair} | set(passthrough))
 
         det_box_type = getattr(getattr(self._engine, "args", None), "det_box_type", "quad")
         get_rotate_crop_image, get_minarea_rect_crop = self._crop_functions()
