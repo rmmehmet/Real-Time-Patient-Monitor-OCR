@@ -2,7 +2,7 @@
 """
 ocr_backend/paddle_backend.py
 ==============================
-PaddleOCR backend implementation. This backend uses the PaddleOCR library to 
+PaddleOCR backend implementation. This backend uses the PaddleOCR library to
 perform text detection and recognition.(PC / for development environment).
 
 FPS optimizations (originally written for RK3576) are applied here as well:
@@ -10,22 +10,56 @@ FPS optimizations (originally written for RK3576) are applied here as well:
     - rec_batch_num        -> bbox recognition batch size (STEP 3)
     - Single ocr() call    -> color channels combined into a single det+rec
                               call (STEP 2, this is now done in pipeline.py)
+    - ROI Merge            -> detector boxes are paired up as label+value
+                              (e.g. "HR" with its "78") before recognition, and
+                              only matched pairs are cropped and recognized -
+                              cutting a typical ~60-box frame down to the ~10
+                              boxes actually worth reading (STEP 4, see
+                              roi_merge.py). This is why infer() calls
+                              self._engine.text_detector/text_recognizer
+                              directly instead of the single ocr() call PaddleOCR
+                              itself offers - there is no hook to intercept
+                              boxes between detection and recognition otherwise.
 
 PaddleOCR versions may have different initialization parameters (use_angle_cls vs
 use_textline_orientation) and ocr() output formats; therefore, the constructor is tested with multiple parameter sets.
+text_detector/text_recognizer/drop_score, unlike ocr()'s kwargs, are core
+attributes TextSystem.__init__ always sets (see predict_system.py) so they are
+not expected to need the same kind of fallback chain.
 """
 
 from contextlib import nullcontext
-from typing import List
+from typing import Dict, List, Optional
 import numpy as np
 from .base import OCRBackend, OCRResult
+from roi_merge import (
+    DEFAULT_MAX_MATCH_DISTANCE,
+    DEFAULT_VALUE_AREA_RATIO,
+    build_label_value_output,
+    prepare_ocr_rois,
+)
 
 class PaddleOCRBackend(OCRBackend):
-    def __init__(self, lang: str = "en", use_angle_cls: bool = False, rec_batch_num: int = 16):
+    def __init__(
+        self,
+        lang: str = "en",
+        use_angle_cls: bool = False,
+        rec_batch_num: int = 16,
+        roi_value_area_ratio: float = DEFAULT_VALUE_AREA_RATIO,
+        roi_max_match_distance: Optional[float] = DEFAULT_MAX_MATCH_DISTANCE,
+    ):
         from paddleocr import PaddleOCR  # lazy import: RK3576 board does not have PaddleOCR installed, only PC/development environment does
 
         self._engine = self._create_engine(PaddleOCR, lang, use_angle_cls, rec_batch_num)
         self._profiler = None
+        self._roi_value_area_ratio = roi_value_area_ratio
+        self._roi_max_match_distance = roi_max_match_distance
+        # Additional output alongside infer()'s List[OCRResult] (which keeps
+        # feeding pipeline.py/annotate.py's video overlay unchanged): the
+        # clean {label_text: value_text} dict for whichever consumer wants
+        # just the final vitals reading (e.g. main.py logging it), with none
+        # of the bbox/area/color/confidence detail infer()'s return carries.
+        self.last_vitals: Dict[str, str] = {}
 
     @staticmethod
     def _create_engine(PaddleOCR, lang: str, use_angle_cls: bool, rec_batch_num: int):
@@ -47,14 +81,51 @@ class PaddleOCRBackend(OCRBackend):
         return PaddleOCR(lang=lang)
 
     def infer(self, image: np.ndarray) -> List[OCRResult]:
-        try:
-            raw_result = self._engine.ocr(image, cls=False)
-        except TypeError:
-            # Some versions of PaddleOCR may not have the cls parameter; fallback to default behavior
-            raw_result = self._engine.ocr(image)
+        measure = self._profiler.measure if self._profiler is not None else (lambda _name: nullcontext())
 
-        if not raw_result or raw_result[0] is None:
+        # Detection only (no cls/rec yet) - this is the same self.text_detector
+        # PaddleOCR's own ocr()/TextSystem.__call__ would invoke internally;
+        # calling it directly here is what gives ROI Merge a place to sit
+        # between detection and recognition. Already-attached profiler hooks
+        # (Detection Preprocess/Inference/Postprocess - see paddle_profiling.py)
+        # still fire exactly as before, since this is the same TextDetector
+        # instance with the same instrumented sub-attributes.
+        dt_boxes, _ = self._engine.text_detector(image)
+        if dt_boxes is None or len(dt_boxes) == 0:
+            self.last_vitals = {}
             return []
+
+        with measure("ROI Merge"):
+            pairs = prepare_ocr_rois(
+                dt_boxes,
+                image,
+                value_area_ratio=self._roi_value_area_ratio,
+                max_match_distance=self._roi_max_match_distance,
+            )
+
+        if not pairs:
+            self.last_vitals = {}
+            return []
+
+        # Only boxes that ended up in a matched (label, value) pair are worth
+        # cropping/recognizing at all - everything else the detector found
+        # (unmatched labels, unmatched values, non-vital-sign text) is dropped
+        # here, before recognition ever runs on it.
+        needed_indices = sorted({idx for pair in pairs for idx in pair})
+
+        det_box_type = getattr(getattr(self._engine, "args", None), "det_box_type", "quad")
+        get_rotate_crop_image, get_minarea_rect_crop = self._crop_functions()
+
+        img_crop_list = []
+        for box_idx in needed_indices:
+            quad = dt_boxes[box_idx]
+            crop = get_minarea_rect_crop(image, quad) if det_box_type == "poly" else get_rotate_crop_image(image, quad)
+            img_crop_list.append(crop)
+
+        # Same recognizer, same batching, same CTC decode as before (Recognition
+        # Preprocess/Inference/Decode hooks still fire) - it just now runs on
+        # prepare_ocr_rois()'s (far fewer) crops instead of every raw detector box.
+        rec_res, _ = self._engine.text_recognizer(img_crop_list)
 
         if self._profiler is not None:
             # Exact sum of the three Recognition sub-stages already measured
@@ -67,13 +138,39 @@ class PaddleOCRBackend(OCRBackend):
             )
             self._profiler.record_value("Recognition Total", recognition_total)
 
-        measure = self._profiler.measure if self._profiler is not None else (lambda _name: nullcontext())
+        drop_score = getattr(self._engine, "drop_score", 0.0)
+        texts_by_box_idx: Dict[int, str] = {}
+        confident_indices = set()
         parsed: List[OCRResult] = []
         with measure("OCR Result Merge"):
-            for line in raw_result[0]:
-                bbox, (text, confidence) = line
-                parsed.append((bbox, text, confidence))
+            for box_idx, rec_result in zip(needed_indices, rec_res):
+                text, confidence = rec_result[0], rec_result[1]
+                texts_by_box_idx[box_idx] = text
+                if confidence >= drop_score:
+                    confident_indices.add(box_idx)
+                    parsed.append((dt_boxes[box_idx].tolist(), text, confidence))
+
+        # A pair only makes it into the final vitals reading if BOTH its label
+        # and its value cleared the same confidence bar the visual OCRResult
+        # list above already applies - a low-confidence label or value isn't a
+        # reliable reading either way.
+        confident_pairs = [(l, v) for l, v in pairs if l in confident_indices and v in confident_indices]
+        self.last_vitals = build_label_value_output(confident_pairs, texts_by_box_idx)
+
         return parsed
+
+    def _crop_functions(self):
+        """Returns PaddleOCR's own (get_rotate_crop_image, get_minarea_rect_crop)
+        helpers, imported from tools.infer.predict_system specifically (not
+        tools.infer.utility, where they're originally defined) so that if a
+        FrameProfiler is attached, the "Crop Text Regions" timing hooks
+        paddle_profiling.py already patches onto that module are picked up
+        automatically - same functions PaddleOCR's own TextSystem.__call__
+        would have used for these same boxes.
+        """
+        import tools.infer.predict_system as predict_system
+
+        return predict_system.get_rotate_crop_image, predict_system.get_minarea_rect_crop
 
     def warmup(self) -> None:
         dummy = np.zeros((64, 256, 3), dtype=np.uint8)

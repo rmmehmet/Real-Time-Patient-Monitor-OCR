@@ -1,10 +1,12 @@
 # Real-Time OCR for Patient Monitor Vitals
 
-A real-time OCR pipeline that reads vitals (HR, SpO2, NIBP, temperature, etc.) directly off a
+A real-time OCR pipeline that reads vitals (HR, SpO2, etCO2, temperature, etc.) directly off a
 patient monitor's screen from a live video feed. Text is isolated using HSV color-channel masking
-(green / yellow / red / white / gray) before being handed to a text detection + recognition engine,
-so the OCR model only ever "sees" colored digits and labels — not ECG/Pleth/CO2 waveforms, grid
-lines, or other on-screen chrome.
+(green / yellow / white / red) before being handed to a text detection + recognition engine, so the
+OCR model only ever "sees" colored digits and labels — not ECG/Pleth/CO2 waveforms, grid lines, or
+other on-screen chrome. A second stage then pairs each parameter's label with its value (e.g. "HR"
+with its "78") so only the handful of boxes that are genuinely a label+value pair ever reach the
+recognition model, and returns a clean `{label: value}` reading.
 
 The pipeline runs unmodified on two targets:
 
@@ -20,25 +22,133 @@ The pipeline runs unmodified on two targets:
 ```
 video_source.VideoSource  -->  color_masks.build_all_masks / build_combined_mask
                            -->  ocr_backend.OCRBackend.infer()
+                                    -->  text_detector          (every processed frame)
+                                    -->  roi_merge.prepare_ocr_rois   (color group -> label/value split -> nearest-neighbor pairing)
+                                    -->  text_recognizer         (only the matched label+value boxes)
                            -->  annotate.annotate_frame / draw_status_overlay
 ```
 
 1. **Capture** — a frame is pulled from a video file, camera index, or RTSP stream
    (`video_source.py`).
 2. **Color masking** — the frame is converted to HSV and an `inRange` mask is built per active
-   color channel (`color_masks.py`). Each channel isolates one on-screen text color (e.g. HR is
-   usually green, alarms are red).
+   color channel (`color_masks.py`): **green, yellow, white, red**. Each channel isolates one
+   on-screen text color as a single-channel binary mask.
 3. **Mask combine** — instead of running detection once per channel, all active per-channel masks
-   are OR-combined into a **single** black-background image. This is the core performance
-   optimization: detection runs **once per frame**, not once per color.
-4. **OCR inference** — the combined mask image goes into the active `OCRBackend` (PaddleOCR on
-   PC, RKNN on the RK3576), which returns `(bbox, text, confidence)` tuples.
-5. **Annotate** — detected boxes are colored back according to which channel they fall in
-   (`classify_channel`) and drawn on the original frame, along with an FPS/pause/active-channel
-   status overlay.
+   are OR-combined into one binary mask, then colorized against the original frame **once**. This
+   is the core performance optimization: detection runs **once per frame**, not once per color.
+4. **Detection — runs every processed frame, no skipping/tracking.** The combined image goes into
+   `PaddleOCRBackend.infer()`, which calls PaddleOCR's `text_detector` directly (see below) to get
+   every box the neural DB detector finds — typically ~50-60 boxes on a busy monitor screen (real
+   values, their labels, alarm limits, waveform-shaped noise, footer buttons, the title bar, etc.).
+   There is no frame-to-frame caching, ROI reuse, or temporal tracking anywhere in this pipeline —
+   `--every-n N` (see CLI flags) only controls how many frames get processed *at all*; any frame
+   that *is* processed runs full detection from scratch on that frame alone.
+5. **ROI Merge — cuts detection's ~60 boxes down to the ~10-16 worth recognizing** (`roi_merge.py`,
+   see "Label/value matching" below for the full algorithm).
+6. **Recognition** — only the matched label+value boxes are cropped and run through PaddleOCR's
+   `text_recognizer`. `infer()` returns the same `List[(bbox, text, confidence)]` shape as before
+   (so the video overlay is unaffected), plus stores the clean `{label_text: value_text}` reading
+   separately as `backend.last_vitals`.
+7. **Annotate** — detected boxes are colored back according to which channel they fall in
+   (`classify_channel`, majority-vote over the box's whole region) and drawn on the original frame,
+   along with an FPS/pause/active-channel status overlay.
 
 The backend is fully pluggable behind the `OCRBackend` ABC — `pipeline.py`, `color_masks.py`, and
 `annotate.py` never need to know which engine is running underneath.
+
+---
+
+## Color detection: how a pixel becomes "green" / "yellow" / "white" / "red"
+
+`color_masks.py` holds the HSV `inRange` bounds for all 4 channels, sampled directly off real
+monitor footage with `hsv-find.py` (click a pixel, it prints ready-to-use `lower_hsv`/`upper_hsv`):
+
+| Channel | Bounds (HSV) | Notes |
+|---|---|---|
+| green  | `[50,195,155]` – `[70,255,255]` | single range |
+| yellow | `[18,195,195]` – `[38,255,255]` | single range |
+| white  | `[0,0,194]`–`[10,60,255]` **or** `[170,0,194]`–`[179,60,255]` | wraps around hue 0, so it's two ranges OR'd together |
+| red    | `[0,129,195]`–`[13,249,255]` **or** `[173,129,195]`–`[179,249,255]` | same hue-wrap situation |
+
+White and red need two ranges because hue is circular (0 and 179 are adjacent) and both colors'
+true hue sits right at that seam — a single `inRange` call would clip one side off.
+
+**Per-box classification** (`classify_channel`) is a majority vote, not a single-pixel check: for
+each active channel's mask, it counts how many pixels inside the box's *whole* bounding rectangle
+are set, and picks whichever channel has the most matches. Earlier this only sampled the box's
+center pixel, which frequently landed in a background gap (between two letters, or between a label
+and its value) and misclassified plenty of clearly-colored boxes as `"unknown"` (drawn gray) —
+fixed by voting over the whole region instead.
+
+If detection ever misses real text, the first thing to check is whether the relevant channel's
+`inRange` bounds need adjusting — not the pipeline logic. Re-sample with `hsv-find.py` and update
+the corresponding `*_LOW`/`*_HIGH` arrays.
+
+---
+
+## Label/value matching — how "HR" and "78" become `{"HR": "78"}`
+
+This is `roi_merge.py`, and it runs strictly between detection and recognition — it does not touch
+the HSV masks, the detector, or the recognizer. It exists purely to decide which of the detector's
+~50-60 boxes are worth recognizing at all.
+
+```
+detector boxes (~60)
+      |
+      v
+group_rois_by_color()        color-isolated groups (green/yellow/white/red never mix)
+      |
+      v
+classify_value_label_rois()  per color group: value candidates vs label candidates, by area
+      |
+      v
+match_labels_with_values()   nearest-neighbor, one label <-> one value, greedy + distance-capped
+      |
+      v
+prepare_ocr_rois()            flat list of (label_index, value_index) pairs
+      |
+      v
+only matched pairs -> cropped -> text_recognizer -> {label_text: value_text}
+```
+
+1. **`group_rois_by_color`** — computes `x, y, width, height, area, center_x, center_y` for every
+   detector box, classifies each box's color the same way `annotate.py` does (majority-vote over
+   the box's region), and groups boxes by color. A box that doesn't land in any active color
+   (`"unknown"`) is dropped immediately — it can't be a label or value candidate either way.
+
+2. **`classify_value_label_rois`** — within *one* color group, splits boxes into value candidates
+   (the real, current reading — always the biggest font on screen) and label candidates (the
+   parameter's name, and everything else: alarm limits, footer buttons, etc.). The obvious approach
+   — "value if area ≥ some ratio × the group's median area" — **doesn't work**: a color group mixes
+   tiny footer buttons, several mid-sized labels, and only 1-2 much bigger value boxes, so the
+   median lands in "small label" territory. A longer label string (e.g. `"etCO2"`, wide only
+   because of its character count, not its font size) can then slip past a median-based threshold
+   and get misclassified as a value — confirmed on real footage, where this produced garbage pairs
+   like `{"Trends": "awRR"}`. Instead, this sorts the group by area and finds the single biggest
+   *proportional jump* between consecutive areas: real label/value boundaries show a clean 4-6x
+   jump, while two boxes with the same role (two labels, or two values) never differ by nearly that
+   much. Everything below that jump is a label; everything at/above it is a value. This adapts per
+   color group instead of assuming one fixed ratio works everywhere, and still supports more than
+   one label+value pair per color (e.g. white `SYS/120`, `DIA/80`, `MAP/95` all in one group — each
+   box only needs to clear the group's own jump point, not compete for one "biggest box" slot).
+
+3. **`match_labels_with_values`** — pairs each label with its nearest value by center-to-center
+   Euclidean distance (`sqrt((lx-vx)² + (ly-vy)²)`), resolved greedily closest-first and strictly
+   one-to-one (a value already claimed by one label is never reused by another). An optional
+   `max_distance` cap can reject a pairing if even the nearest candidate is implausibly far away.
+
+4. **`prepare_ocr_rois`** glues the three steps together per color group and returns
+   `(label_index, value_index)` pairs. Only boxes appearing in a pair get cropped and recognized —
+   in `ocr_backend/paddle_backend.py`, which calls `text_detector`/`text_recognizer` directly
+   instead of PaddleOCR's single `ocr()` call, specifically so there's a place to intercept boxes
+   between detection and recognition. A pair only makes it into the final `{label: value}` reading
+   if *both* its label and its value clear PaddleOCR's own confidence threshold (`drop_score`) —
+   same bar the visual overlay already applies.
+
+**Known limitation:** this is heuristic, tuned against the sample footage in `media/`, not a
+guaranteed-correct algorithm. `DEFAULT_VALUE_AREA_RATIO` (3.0) and `DEFAULT_MAX_MATCH_DISTANCE`
+(`None`, uncapped) in `roi_merge.py` are the two knobs to retune if pairings look wrong on a
+different monitor layout — same empirical-tuning expectation as the HSV bounds above.
 
 ---
 
@@ -48,18 +158,19 @@ The backend is fully pluggable behind the `OCRBackend` ABC — `pipeline.py`, `c
 config.py            OCRConfig dataclass — every runtime setting in one place
 main.py              CLI entry point, video loop, keyboard handling
 pipeline.py          Per-frame orchestration: masks -> combine -> infer -> annotate
-color_masks.py       HSV inRange mask builders + channel classification
+color_masks.py       HSV inRange mask builders + region-based channel classification
+roi_merge.py          Label/value matching before recognition (see above)
 video_source.py       cv2.VideoCapture wrapper (file / camera / RTSP)
 annotate.py           Drawing: OCR boxes/labels, FPS/status overlay
 profiler.py           Per-stage timing helper (see "Performance profiling" below)
 ocr_backend/
   base.py             OCRBackend ABC — the interface every backend implements
-  paddle_backend.py    PaddleOCR-based backend (PC / development)
+  paddle_backend.py    PaddleOCR-based backend (PC / development) - detect -> ROI merge -> recognize
   paddle_profiling.py   Instruments a live PaddleOCR engine so FrameProfiler can time its
                         Detection/Recognition sub-stages individually (see below)
   __init__.py          get_backend() factory
 rk3576_deploy/         RK3576 (RKNN/NPU) deployment: ONNX/RKNN engines, board inference script
-find-hsv-mask.py       Interactive HSV/BGR pixel inspector used to tune inRange bounds
+hsv-find.py            Interactive HSV/BGR pixel inspector used to sample/tune inRange bounds
 media/                 Sample monitor footage for local testing
 ```
 
@@ -95,6 +206,10 @@ backend's dependency to be present.
 python main.py
 ```
 
+Each processed frame prints a `Vitals: {...}` line to the console — the clean, final
+`{label: value}` reading (e.g. `Vitals: {'HR': '78', 'SpO7': '100', 'etCO2': '35'}`) — in addition
+to the usual video overlay and profiler output.
+
 ### Headless run on RK3576 (RKNN backend, no GUI)
 
 ```bash
@@ -111,7 +226,7 @@ python main.py --backend rknn --video 0 --no-display \
 | `--backend`       | `paddle` (default) or `rknn`                                     |
 | `--no-display`    | Run headless, no GUI window                                     |
 | `--save <path>`   | Save annotated output to an `.mp4` file                          |
-| `--every-n <N>`   | Process every Nth frame (skips OCR on the rest, keeps the display live) |
+| `--every-n <N>`   | Process every Nth frame (skips OCR on the rest, keeps the display live) — the only form of "skipping" in this pipeline; any frame that is processed still runs full detection from scratch, with no caching between frames |
 | `--det-model`     | RKNN detection model path (`.rknn`)                              |
 | `--rec-model`     | RKNN recognition model path (`.rknn`)                            |
 | `--char-dict`     | Recognition char dictionary path (`.txt`)                        |
@@ -120,7 +235,7 @@ python main.py --backend rknn --video 0 --no-display \
 
 | Key       | Action                                    |
 |-----------|--------------------------------------------|
-| `1` – `5` | Toggle color channels: green/yellow/red/white/gray |
+| `1` – `4` | Toggle color channels: green/yellow/white/red |
 | `space`   | Pause / resume                            |
 | `q`       | Quit                                      |
 
@@ -148,6 +263,7 @@ Detection Preprocess      :   2.31 ms
 Detection Inference       :  78.64 ms
 Detection Postprocess     :  19.43 ms
 
+ROI Merge                 :   5.86 ms
 Crop Text Regions         :   3.58 ms
 
 Recognition Preprocess ROI Count: 7
@@ -186,6 +302,7 @@ Mask Combine                 2.9       2.1       5.0      1.3%
 Detection Preprocess         2.6       2.1       3.4      1.2%
 Detection Inference         78.9      70.2      91.4     36.1%
 Detection Postprocess       18.7      15.0      22.6      8.6%
+ROI Merge                    5.6       5.2       7.6      2.6%
 Crop Text Regions            3.4       2.8       4.5      1.6%
 Recognition Preprocess       0.3       0.2       0.5      1.4%
 Recognition Inference       47.5      42.0      55.3     21.7%
@@ -200,43 +317,44 @@ Frame Total avg/min/max: 218.5 / 2.4 / 222.8 ms
 
 Recognition Preprocess Summary
 Frames Processed          : 230
-Average ROI Count         : 6.80
+Average ROI Count         : 12.80
 Average Recognition Time  : 58.83 ms
 Average Per ROI           : 0.30 ms
 Minimum ROI Time          : 0.18 ms
 Maximum ROI Time          : 0.52 ms
-Total ROI Processed       : 1564
+Total ROI Processed       : 2944
 ```
 
 Measured stages: `Frame Capture`, `HSV Color Mask`, `Mask Combine`, `Detection Preprocess`,
-`Detection Inference`, `Detection Postprocess`, `Crop Text Regions`, `Recognition Preprocess`
-(per-ROI), `Recognition Inference`, `Recognition Decode`, `Recognition Total`, `OCR Result Merge`,
-`Visualization`, `Video Write`, `Frame Total`.
+`Detection Inference`, `Detection Postprocess`, `ROI Merge`, `Crop Text Regions`,
+`Recognition Preprocess` (per-ROI), `Recognition Inference`, `Recognition Decode`,
+`Recognition Total`, `OCR Result Merge`, `Visualization`, `Video Write`, `Frame Total`.
 
 **How Detection/Recognition are broken down without touching PaddleOCR's algorithm.** From the
 outside, `PaddleOCR.ocr()` is one opaque call. Internally it already calls out to distinct
 real objects for each stage — `TextDetector.predict()` calls `transform(...)` for preprocessing,
 then `self.predictor.run(...)` for the model forward pass, then `self.postprocess_op(...)` +
-`self.filter_tag_det_res(...)` for DB decode/box filtering; `TextSystem.__call__` crops each box
-via `get_rotate_crop_image`/`get_minarea_rect_crop`; `TextRecognizer.__call__` calls
+`self.filter_tag_det_res(...)` for DB decode/box filtering; `TextRecognizer.__call__` calls
 `resize_norm_img*(...)` per crop, then `self.predictor.run(...)`, then `self.postprocess_op(...)`
 for CTC decoding. `ocr_backend/paddle_profiling.py` wraps each of those calls *in place* with a
 timing shim that forwards args/kwargs/return values/exceptions completely unchanged — nothing is
 reimplemented or altered, only wall-clock time is added around real, already-existing call
-boundaries. Each hook is independent and best-effort: PaddleOCR's internals have shifted across
-versions (see `paddle_backend.py`'s fallback-chain constructor), so a missing attribute just skips
-that one stage instead of raising.
+boundaries. `paddle_backend.py` calls `self._engine.text_detector`/`text_recognizer` directly
+(rather than PaddleOCR's convenience `ocr()` method) specifically so ROI Merge has a place to sit
+between them — the same instrumented `TextDetector`/`TextRecognizer` instances are used either way,
+so all these hooks fire exactly as before. Each hook is independent and best-effort: PaddleOCR's
+internals have shifted across versions (see `paddle_backend.py`'s fallback-chain constructor), so a
+missing attribute just skips that one stage instead of raising.
 
 **Why Recognition Inference/Decode are batch totals, not truly per-ROI.** PaddleOCR batches every
 detected crop into a **single** model call and a **single** decode call per batch (up to
-`rec_batch_num`, 16 by default — effectively every frame in this project, since a monitor rarely
-has more than a handful of text regions). There is no real, separate "this ROI's inference" event
-in the code to measure — faking one by dividing the batch time would be an estimate, not a
-measurement, so `Recognition Inference`/`Recognition Decode` are reported as exactly what they are:
-the total time for every ROI in that batch. `resize_norm_img*`, however, genuinely runs once per
-ROI inside that same batching loop, so `Recognition Preprocess` *is* measured per-region (via
-`measure_roi()`, see below) and gives a true per-ROI breakdown, and `Recognition Total` is the exact
-sum of `Recognition Preprocess + Recognition Inference + Recognition Decode` for that frame — real
+`rec_batch_num`, 16 by default). There is no real, separate "this ROI's inference" event in the code
+to measure — faking one by dividing the batch time would be an estimate, not a measurement, so
+`Recognition Inference`/`Recognition Decode` are reported as exactly what they are: the total time
+for every ROI in that batch. `resize_norm_img*`, however, genuinely runs once per ROI inside that
+same batching loop, so `Recognition Preprocess` *is* measured per-region (via `measure_roi()`, see
+below) and gives a true per-ROI breakdown, and `Recognition Total` is the exact sum of
+`Recognition Preprocess + Recognition Inference + Recognition Decode` for that frame — real
 arithmetic on real measurements, not a guess.
 
 On the RK3576/RKNN path, where detection and recognition are hand-rolled in `rk3576_deploy/`,
@@ -259,9 +377,10 @@ It can be dropped into any other frame loop in this repo the same way.
 ## Tuning HSV thresholds
 
 If OCR misses text, the first thing to check is whether the relevant channel's `inRange` bounds in
-`color_masks.py` need adjusting — not the pipeline logic. Use `find-hsv-mask.py`, a standalone
-zoom/pan HSV/BGR pixel inspector over `media/sample-screenshot.png`, to sample the exact HSV range
-of the text you're missing and update the corresponding `low_*`/`high_*` bounds.
+`color_masks.py` need adjusting — not the pipeline logic. Use `hsv-find.py`, a standalone
+HSV/BGR pixel inspector (click a pixel on an image or webcam frame, it computes and prints
+ready-to-use `lower_hsv`/`upper_hsv` bounds with adjustable tolerance trackbars), to sample the
+exact HSV range of the text you're missing and update the corresponding `*_LOW`/`*_HIGH` arrays.
 
 ---
 
@@ -270,7 +389,10 @@ of the text you're missing and update the corresponding `low_*`/`high_*` bounds.
 `rk3576_deploy/` contains the full RKNN conversion and on-device inference path: ONNX export,
 RKNN-toolkit2 conversion, a simulator engine for testing off-board, and a `board` engine that loads
 `.rknn` models directly through `rknnlite.api.RKNNLite`. See `rk3576_deploy/README.md` for
-conversion steps and board-specific usage.
+conversion steps and board-specific usage. This path does not yet have the ROI Merge label/value
+matching step — it runs the same detect→recognize flow described in "How it works" prior to ROI
+Merge being added, and would need `roi_merge.py`'s `prepare_ocr_rois()` wired in between its own
+det/rec calls to get the same recognition-count reduction as the PaddleOCR path.
 
 ---
 

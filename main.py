@@ -126,6 +126,12 @@ def main() -> None:
 
                 if not paused:
                     profiler.end_frame()
+                    # Additive only: backend.last_vitals is the clean
+                    # {label: value} reading (see roi_merge.py), separate from
+                    # the List[OCRResult] used above for the video overlay -
+                    # printed here just to make it visible/verifiable.
+                    if getattr(backend, "last_vitals", None):
+                        print(f"Vitals: {backend.last_vitals}")
 
                 if config.display:
                     cv2.imshow(config.window_name, output)
