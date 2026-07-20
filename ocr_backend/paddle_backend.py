@@ -15,6 +15,7 @@ PaddleOCR versions may have different initialization parameters (use_angle_cls v
 use_textline_orientation) and ocr() output formats; therefore, the constructor is tested with multiple parameter sets.
 """
 
+from contextlib import nullcontext
 from typing import List
 import numpy as np
 from .base import OCRBackend, OCRResult
@@ -24,6 +25,7 @@ class PaddleOCRBackend(OCRBackend):
         from paddleocr import PaddleOCR  # lazy import: RK3576 board does not have PaddleOCR installed, only PC/development environment does
 
         self._engine = self._create_engine(PaddleOCR, lang, use_angle_cls, rec_batch_num)
+        self._profiler = None
 
     @staticmethod
     def _create_engine(PaddleOCR, lang: str, use_angle_cls: bool, rec_batch_num: int):
@@ -54,10 +56,23 @@ class PaddleOCRBackend(OCRBackend):
         if not raw_result or raw_result[0] is None:
             return []
 
+        if self._profiler is not None:
+            # Exact sum of the three Recognition sub-stages already measured
+            # above (via the engine hooks attached in attach_profiler()) -
+            # not an estimate, just addition of real, already-recorded values.
+            recognition_total = (
+                self._profiler.peek("Recognition Preprocess")
+                + self._profiler.peek("Recognition Inference")
+                + self._profiler.peek("Recognition Decode")
+            )
+            self._profiler.record_value("Recognition Total", recognition_total)
+
+        measure = self._profiler.measure if self._profiler is not None else (lambda _name: nullcontext())
         parsed: List[OCRResult] = []
-        for line in raw_result[0]:
-            bbox, (text, confidence) = line
-            parsed.append((bbox, text, confidence))
+        with measure("OCR Result Merge"):
+            for line in raw_result[0]:
+                bbox, (text, confidence) = line
+                parsed.append((bbox, text, confidence))
         return parsed
 
     def warmup(self) -> None:
@@ -66,3 +81,9 @@ class PaddleOCRBackend(OCRBackend):
             self.infer(dummy)
         except Exception:
             pass
+
+    def attach_profiler(self, profiler) -> None:
+        from .paddle_profiling import instrument_paddle_engine
+
+        self._profiler = profiler
+        instrument_paddle_engine(self._engine, profiler)

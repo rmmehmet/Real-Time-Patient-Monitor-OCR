@@ -70,6 +70,17 @@ def main() -> None:
     print(f"OCR model loading (backend={config.backend})...")
     backend = get_backend(config)
     backend.warmup()
+
+    # Attached after warmup() so the dummy warmup inference isn't counted.
+    # blank_line_after just groups the printed report visually (Detection/
+    # Recognition/merge stages), it doesn't affect what is measured.
+    profiler = FrameProfiler(
+        print_every_n_frames=1,
+        blank_line_after=("Frame Capture", "Mask Combine", "Detection Postprocess",
+                           "Crop Text Regions", "Recognition Decode", "OCR Result Merge"),
+    )
+    backend.attach_profiler(profiler)
+
     pipeline = OCRPipeline(backend)
 
     active_channels = dict(ACTIVE_CHANNELS_DEFAULT)
@@ -77,7 +88,6 @@ def main() -> None:
     frame_index = 0
     prev_time = time.time()
     writer = None
-    profiler = FrameProfiler(print_every_n_frames=1)
 
     with VideoSource(config.video_path) as video:
         if config.display:

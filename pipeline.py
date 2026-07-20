@@ -45,8 +45,14 @@ class OCRPipeline:
             masks = build_all_masks(frame, active_channels)
         with measure("Mask Combine"):
             combined = build_combined_mask(masks, frame.shape)
-        with measure("OCR Inference (Det+Rec)"):
-            results = self.backend.infer(combined)
+
+        # backend.infer() is not wrapped in a single measure() here: when a
+        # FrameProfiler has been attached via backend.attach_profiler(), the
+        # backend already reports its own internal stages (e.g. PaddleOCRBackend
+        # breaks this down into Detection/Recognition sub-stages - see
+        # ocr_backend/paddle_profiling.py). Wrapping it again here would double count.
+        results = self.backend.infer(combined)
+
         with measure("Visualization"):
             output = frame.copy()
             annotate_frame(output, results, masks)

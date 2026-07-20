@@ -17,9 +17,12 @@ New backends can be added by following these steps:
 """
 
 from abc import ABC, abstractmethod
-from typing import List, Tuple
+from typing import List, Tuple, TYPE_CHECKING
 
 import numpy as np
+
+if TYPE_CHECKING:
+    from profiler import FrameProfiler
 
 # bbox: [[x1,y1],[x2,y2],[x3,y3],[x4,y4]] 
 BBox = List[List[float]]
@@ -54,4 +57,12 @@ class OCRBackend(ABC):
 
     def close(self) -> None:
         """Optional: release resources (e.g., RKNN runtime.release())."""
+        pass
+
+    def attach_profiler(self, profiler: "FrameProfiler") -> None:
+        """Optional: hook a FrameProfiler into backend-internal stages, for
+        backends that can report sub-stage timings (e.g. PaddleOCRBackend
+        breaking its single infer() call down into detection/recognition
+        sub-stages - see ocr_backend/paddle_profiling.py). No-op by default.
+        """
         pass
