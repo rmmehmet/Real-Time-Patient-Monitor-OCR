@@ -24,6 +24,7 @@ import cv2
 from config import OCRConfig, ACTIVE_CHANNELS_DEFAULT, KEY_TO_CHANNEL
 from ocr_backend import get_backend
 from pipeline import OCRPipeline
+from profiler import FrameProfiler
 from video_source import VideoSource
 from annotate import draw_status_overlay
 
@@ -76,6 +77,7 @@ def main() -> None:
     frame_index = 0
     prev_time = time.time()
     writer = None
+    profiler = FrameProfiler(print_every_n_frames=1)
 
     with VideoSource(config.video_path) as video:
         if config.display:
@@ -89,14 +91,15 @@ def main() -> None:
         try:
             while True:
                 if not paused:
-                    ok, frame = video.read()
+                    with profiler.measure("Frame Capture"):
+                        ok, frame = video.read()
                     if not ok:
                         print("Video finished or camera disconnected.")
                         break
                     frame_index += 1
 
                 if not paused and frame_index % config.process_every_n_frames == 0:
-                    output, _ = pipeline.process_frame(frame, active_channels)
+                    output, _ = pipeline.process_frame(frame, active_channels, profiler)
                 else:
                     output = frame.copy()
 
@@ -104,10 +107,15 @@ def main() -> None:
                 fps = 1.0 / max(now - prev_time, 1e-6)
                 prev_time = now
                 status = "PAUSED" if paused else f"FPS: {fps:.1f}"
-                draw_status_overlay(output, status, active_channels)
+                with profiler.measure("Visualization"):
+                    draw_status_overlay(output, status, active_channels)
 
-                if writer is not None:
-                    writer.write(output)
+                with profiler.measure("Video Write"):
+                    if writer is not None:
+                        writer.write(output)
+
+                if not paused:
+                    profiler.end_frame()
 
                 if config.display:
                     cv2.imshow(config.window_name, output)
@@ -125,6 +133,7 @@ def main() -> None:
             if config.display:
                 cv2.destroyAllWindows()
             backend.close()
+            profiler.print_summary()
 
 if __name__ == "__main__":
     main()

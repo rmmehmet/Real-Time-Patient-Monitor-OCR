@@ -8,33 +8,47 @@ it only relies on the OCRBackend interface (infer()). This way,
 when switching to RK3576, no changes are needed in this file.
 """
 
-from typing import Dict, Tuple
+from contextlib import nullcontext
+from typing import Dict, Optional, Tuple
 
 import numpy as np
 
 from color_masks import build_all_masks, build_combined_mask
 from annotate import annotate_frame
 from ocr_backend.base import OCRBackend
+from profiler import FrameProfiler
 
 
 class OCRPipeline:
     def __init__(self, backend: OCRBackend):
         self.backend = backend
 
-    def process_frame(self, frame: np.ndarray, active_channels: Dict[str, bool]) -> Tuple[np.ndarray, list]:
+    def process_frame(
+        self,
+        frame: np.ndarray,
+        active_channels: Dict[str, bool],
+        profiler: Optional[FrameProfiler] = None,
+    ) -> Tuple[np.ndarray, list]:
         """Frame: mask generate -> combine -> OCR -> annotate.
 
         Args:
             frame: Original BGR frame from video/camera.
             active_channels: Dictionary indicating which color channels are active (green, yellow, red, white, gray).
+            profiler: Optional FrameProfiler; when given, each stage below is timed under it.
 
         Returns:
             Tuple[np.ndarray, list]: A tuple containing the annotated frame and the OCR results.
         """
-        masks = build_all_masks(frame, active_channels)
-        combined = build_combined_mask(masks, frame.shape)
-        results = self.backend.infer(combined)
+        measure = profiler.measure if profiler is not None else (lambda _name: nullcontext())
 
-        output = frame.copy()
-        annotate_frame(output, results, masks)
+        with measure("HSV Color Mask"):
+            masks = build_all_masks(frame, active_channels)
+        with measure("Mask Combine"):
+            combined = build_combined_mask(masks, frame.shape)
+        with measure("OCR Inference (Det+Rec)"):
+            results = self.backend.infer(combined)
+        with measure("Visualization"):
+            output = frame.copy()
+            annotate_frame(output, results, masks)
+
         return output, results

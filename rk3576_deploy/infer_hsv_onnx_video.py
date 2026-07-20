@@ -83,30 +83,45 @@ KEY_TO_CHANNEL = {ord("1"): "green", ord("2"): "yellow", ord("3"): "red", ord("4
 MIN_CONFIDENCE_DEFAULT = 0.6
 
 
-def process_frame(frame, engine, char_dict, active_channels, min_confidence=MIN_CONFIDENCE_DEFAULT):
+def process_frame(frame, engine, char_dict, active_channels, min_confidence=MIN_CONFIDENCE_DEFAULT, timings=None):
     """Tek bir kareyi isler: HSV maske -> det -> (crop + rec) x kutu -> annotate.
 
     Args:
         min_confidence: bu degerin altindaki guven skoruna sahip kutular
             cizilmez (dalga formu gibi sahte tespitleri elemek icin).
+        timings: verilirse, her asamanin suresini (saniye) buraya ekler
+            (bkz. --profile) - hangi adimin fps'i yediginin olculmesi icin.
 
     Returns:
         Kutu/metin cizilmis, orijinal frame boyutunda BGR goruntu.
     """
+    t0 = time.perf_counter()
     combined = build_combined_mask(frame, active_channels)
 
+    t1 = time.perf_counter()
     det_input, meta = det_preprocess(combined)
+    t2 = time.perf_counter()
     det_out = engine.run_det(det_input)
+    t3 = time.perf_counter()
     boxes = det_postprocess(det_out, meta)
+    t4 = time.perf_counter()
 
     output = frame.copy()
+    rec_pre_total = rec_infer_total = rec_post_total = 0.0
     for box in boxes:
         crop = get_rotate_crop_image(combined, box)
         if crop.size == 0:
             continue
+        r0 = time.perf_counter()
         rec_input = rec_preprocess(crop)
+        r1 = time.perf_counter()
         rec_out = engine.run_rec(rec_input)
+        r2 = time.perf_counter()
         text, conf = ctc_greedy_decode(rec_out, char_dict)
+        r3 = time.perf_counter()
+        rec_pre_total += r1 - r0
+        rec_infer_total += r2 - r1
+        rec_post_total += r3 - r2
         if not text or conf < min_confidence:
             continue
         pts = box.astype(np.int32)
@@ -115,6 +130,18 @@ def process_frame(frame, engine, char_dict, active_channels, min_confidence=MIN_
             output, f"{text} ({conf:.2f})", tuple(pts[0]),
             cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 255), 1, cv2.LINE_AA,
         )
+    t5 = time.perf_counter()
+
+    if timings is not None:
+        timings.setdefault("hsv_mask", []).append(t1 - t0)
+        timings.setdefault("det_pre", []).append(t2 - t1)
+        timings.setdefault("det_infer", []).append(t3 - t2)
+        timings.setdefault("det_post", []).append(t4 - t3)
+        timings.setdefault("rec_pre", []).append(rec_pre_total)
+        timings.setdefault("rec_infer", []).append(rec_infer_total)
+        timings.setdefault("rec_post", []).append(rec_post_total)
+        timings.setdefault("annotate", []).append(t5 - t4 - rec_pre_total - rec_infer_total - rec_post_total)
+        timings.setdefault("box_count", []).append(len(boxes))
     return output
 
 
@@ -136,6 +163,12 @@ def parse_args() -> argparse.Namespace:
         "--min-confidence", type=float, default=MIN_CONFIDENCE_DEFAULT,
         help=f"Bu guvenin altindaki kutular cizilmez (varsayilan: {MIN_CONFIDENCE_DEFAULT}) - "
              "dalga formu gibi sahte tespitleri elemek icin",
+    )
+    parser.add_argument(
+        "--profile", action="store_true",
+        help="Her 30 karede bir asama basina ortalama sure (ms) ve kutu sayisini yazdirir "
+             "(hsv_mask/det_pre/det_infer/det_post/rec_pre/rec_infer/rec_post/annotate) - "
+             "fps darboğazının hangi adimdan geldigini olcmek icin.",
     )
     return parser.parse_args()
 
@@ -161,6 +194,8 @@ def main() -> None:
     paused = False
     prev_time = time.time()
     frame = None
+    timings = {} if args.profile else None
+    frame_no = 0
 
     try:
         while True:
@@ -170,7 +205,22 @@ def main() -> None:
                     print("Video bitti / kamera koptu.")
                     break
 
-            output = process_frame(frame, engine, char_dict, active_channels, args.min_confidence)
+            output = process_frame(
+                frame, engine, char_dict, active_channels, args.min_confidence, timings=timings,
+            )
+
+            if args.profile:
+                frame_no += 1
+                if frame_no % 30 == 0:
+                    parts = []
+                    for key in ("hsv_mask", "det_pre", "det_infer", "det_post", "rec_pre", "rec_infer", "rec_post", "annotate"):
+                        vals = timings.get(key, [])
+                        avg_ms = (sum(vals) / len(vals)) * 1000 if vals else 0.0
+                        parts.append(f"{key}={avg_ms:.1f}ms")
+                    box_vals = timings.get("box_count", [])
+                    avg_boxes = sum(box_vals) / len(box_vals) if box_vals else 0.0
+                    print(f"[profile] frame {frame_no} | " + " ".join(parts) + f" | avg_boxes={avg_boxes:.1f}")
+                    timings.clear()
 
             now = time.time()
             fps = 1.0 / max(now - prev_time, 1e-6)
