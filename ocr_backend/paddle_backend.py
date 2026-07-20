@@ -80,8 +80,18 @@ class PaddleOCRBackend(OCRBackend):
             pass
         return PaddleOCR(lang=lang)
 
-    def infer(self, image: np.ndarray) -> List[OCRResult]:
+    def infer(self, image: np.ndarray, raw_image: Optional[np.ndarray] = None) -> List[OCRResult]:
         measure = self._profiler.measure if self._profiler is not None else (lambda _name: nullcontext())
+        # Recognition crops from the original, unmasked frame when given (see
+        # OCRBackend.infer's docstring): `image` is the color-masked,
+        # black-background frame detection runs on, and its hard HSV
+        # threshold clips the anti-aliased edges off thin glyphs (e.g. a
+        # subscript "2" next to full-height letters), which is harmless for
+        # detection (still lands the box) but reads wrong at recognition
+        # (the clipped "2" looks like "7"/"?"). Detection itself still runs
+        # on `image`, since isolating text from background/graph clutter is
+        # exactly what it needs.
+        crop_source = raw_image if raw_image is not None else image
 
         # Detection only (no cls/rec yet) - this is the same self.text_detector
         # PaddleOCR's own ocr()/TextSystem.__call__ would invoke internally;
@@ -123,7 +133,11 @@ class PaddleOCRBackend(OCRBackend):
         img_crop_list = []
         for box_idx in needed_indices:
             quad = dt_boxes[box_idx]
-            crop = get_minarea_rect_crop(image, quad) if det_box_type == "poly" else get_rotate_crop_image(image, quad)
+            crop = (
+                get_minarea_rect_crop(crop_source, quad)
+                if det_box_type == "poly"
+                else get_rotate_crop_image(crop_source, quad)
+            )
             img_crop_list.append(crop)
 
         # Same recognizer, same batching, same CTC decode as before (Recognition

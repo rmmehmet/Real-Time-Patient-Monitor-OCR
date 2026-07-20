@@ -51,7 +51,12 @@ class OCRPipeline:
         # backend already reports its own internal stages (e.g. PaddleOCRBackend
         # breaks this down into Detection/Recognition sub-stages - see
         # ocr_backend/paddle_profiling.py). Wrapping it again here would double count.
-        results = self.backend.infer(combined)
+        # raw_image=frame: detection runs on the color-masked `combined` image
+        # (background/graph noise removed), but recognition crops from the
+        # original frame - see OCRBackend.infer's docstring for why (thin
+        # glyphs like a subscript digit lose their anti-aliased edges to the
+        # HSV inRange threshold that produced `combined`).
+        results = self.backend.infer(combined, raw_image=frame)
 
         with measure("Visualization"):
             # frame.copy() is kept deliberately (not a wasted allocation): it

@@ -17,33 +17,41 @@ New backends can be added by following these steps:
 """
 
 from abc import ABC, abstractmethod
-from typing import List, Tuple, TYPE_CHECKING
+from typing import List, Optional, Tuple, TYPE_CHECKING
 
 import numpy as np
 
 if TYPE_CHECKING:
     from profiler import FrameProfiler
 
-# bbox: [[x1,y1],[x2,y2],[x3,y3],[x4,y4]] 
+# bbox: [[x1,y1],[x2,y2],[x3,y3],[x4,y4]]
 BBox = List[List[float]]
 # (bbox, text, confidence)
 OCRResult = Tuple[BBox, str, float]
 
 
 class OCRBackend(ABC):
-    """Detection + recognition backend interface. All backends must 
+    """Detection + recognition backend interface. All backends must
     implement this interface."""
 
     @abstractmethod
-    def infer(self, image: np.ndarray) -> List[OCRResult]:
+    def infer(self, image: np.ndarray, raw_image: Optional[np.ndarray] = None) -> List[OCRResult]:
         """This method performs OCR inference on the provided image and returns
         a list of OCR results.
 
         Args:
-            image: Color image (BGR format) on which OCR is to be performed.
+            image: Color-masked image (BGR, black background) on which text
+                detection (and any color classification) is performed.
+            raw_image: Optional original, unmasked BGR frame, same size as
+                `image`. When given, recognition should crop from this image
+                instead of `image` - the HSV inRange threshold that produces
+                `image` clips anti-aliased edges off thin glyphs (e.g. a small
+                subscript digit next to full-height letters), which detection
+                tolerates fine but recognition doesn't. Falls back to `image`
+                if not given.
 
         Returns:
-            [(bbox, text, confidence), ...] list. An empty list is returned if no 
+            [(bbox, text, confidence), ...] list. An empty list is returned if no
             text is detected.
         """
         raise NotImplementedError

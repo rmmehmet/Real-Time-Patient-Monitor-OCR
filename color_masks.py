@@ -40,6 +40,16 @@ RED_HIGH1 = np.array([13, 249, 255])
 RED_LOW2 = np.array([173, 129, 195])
 RED_HIGH2 = np.array([179, 249, 255])
 
+# Frame-to-frame stabilization for build_combined_mask: cv2.inRange is a hard
+# per-pixel threshold, so a glyph's anti-aliased edge pixels (a thin stroke's
+# transition pixels especially - e.g. a small subscript digit) flip in/out of
+# the mask with the tiniest per-frame video/compression noise. That flips
+# detected-box presence/size frame to frame even when the on-screen text is
+# static. A small close (fills 1px gaps this noise punches into a stroke)
+# then open (drops 1px stray specks the same noise adds outside a stroke)
+# stabilizes the mask's shape across frames without softening real edges.
+_MASK_STABILIZE_KERNEL = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+
 
 def hsv_conversion(image: np.ndarray) -> np.ndarray:
     """Converts a BGR image to HSV color space.
@@ -148,6 +158,13 @@ def build_combined_mask(frame: np.ndarray, masks: Dict[str, np.ndarray]) -> np.n
     combined_mask = next(mask_iter).copy()
     for mask in mask_iter:
         cv2.bitwise_or(combined_mask, mask, dst=combined_mask)
+
+    # See _MASK_STABILIZE_KERNEL above: close then open, in place (dst=combined_mask -
+    # combined_mask is a throwaway intermediate at this point, nothing after this
+    # reads the pre-morphology version).
+    cv2.morphologyEx(combined_mask, cv2.MORPH_CLOSE, _MASK_STABILIZE_KERNEL, dst=combined_mask)
+    cv2.morphologyEx(combined_mask, cv2.MORPH_OPEN, _MASK_STABILIZE_KERNEL, dst=combined_mask)
+
     return cv2.bitwise_and(frame, frame, mask=combined_mask)
 
 def classify_channel(masks: Dict[str, np.ndarray], x1: int, y1: int, x2: int, y2: int) -> str:
