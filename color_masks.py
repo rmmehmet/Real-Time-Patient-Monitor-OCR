@@ -3,105 +3,85 @@
 color_masks.py
 ==============
 Color mask generation and classification functions for different color channels.
+
+Performance notes (see README.md "Performance optimizations" for the full writeup):
+  - HSV bound arrays are module-level constants, built once at import time instead
+    of once per function call (5 channels x 2 arrays = 10 np.array() allocations
+    were happening every single frame before).
+  - Each channel mask is a single-channel uint8 binary mask (cv2.inRange's native
+    output), not a full 3-channel BGR image produced via cv2.bitwise_and(image,
+    image, mask=mask). The BGR "colorize" step is applied exactly once, in
+    build_combined_mask, after all active channels have already been OR-combined -
+    mathematically identical to the old per-channel-then-OR approach (see that
+    function's docstring), but at 1/5th the memory traffic for a 5-channel frame.
 """
 
 from typing import Dict
 import cv2
 import numpy as np
 
+# Built once at import time instead of once per frame per channel (previously:
+# 5 channels x 2 np.array() allocations = 10 fresh allocations every single frame).
+GREEN_LOW = np.array([50, 25, 25])
+GREEN_HIGH = np.array([70, 255, 255])
+YELLOW_LOW = np.array([25, 80, 80])
+YELLOW_HIGH = np.array([40, 255, 255])
+RED_LOW1 = np.array([0, 70, 50])
+RED_HIGH1 = np.array([10, 255, 255])
+RED_LOW2 = np.array([170, 70, 50])
+RED_HIGH2 = np.array([180, 255, 255])
+WHITE_LOW = np.array([0, 0, 168])
+WHITE_HIGH = np.array([172, 111, 255])
+GRAY_LOW = np.array([0, 0, 115])
+GRAY_HIGH = np.array([180, 25, 135])
+
+
 def hsv_conversion(image: np.ndarray) -> np.ndarray:
     """Converts a BGR image to HSV color space.
-    
+
     Args:
         image: The input image in BGR format.
-        
+
     Returns:
         The image in HSV format.
     """
     return cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
 
-def get_green_mask(hsv_frame: np.ndarray, image: np.ndarray) -> np.ndarray:
-    """Generates a mask for the green color channel.
 
-    Args:
-        hsv_frame: The image in HSV format.
-        image: The original BGR image.
+def get_green_mask(hsv_frame: np.ndarray) -> np.ndarray:
+    """Single-channel binary mask (0/255) for the green color channel."""
+    return cv2.inRange(hsv_frame, GREEN_LOW, GREEN_HIGH)
 
-    Returns:
-        The masked image for the green color channel.
-    """
-    low_green = np.array([50, 25, 25])
-    high_green = np.array([70, 255, 255])
-    mask = cv2.inRange(hsv_frame, low_green, high_green)
-    return cv2.bitwise_and(image, image, mask=mask)
 
-def get_yellow_mask(hsv_frame: np.ndarray, image: np.ndarray) -> np.ndarray:
-    """Generates a mask for the yellow color channel.
+def get_yellow_mask(hsv_frame: np.ndarray) -> np.ndarray:
+    """Single-channel binary mask (0/255) for the yellow color channel."""
+    return cv2.inRange(hsv_frame, YELLOW_LOW, YELLOW_HIGH)
 
-    Args:
-        hsv_frame: The image in HSV format.
-        image: The original BGR image.
 
-    Returns:
-        The masked image for the yellow color channel.
-    """
-    low_yellow = np.array([25, 80, 80])
-    high_yellow = np.array([40, 255, 255])
-    mask = cv2.inRange(hsv_frame, low_yellow, high_yellow)
-    return cv2.bitwise_and(image, image, mask=mask)
+def get_red_mask(hsv_frame: np.ndarray) -> np.ndarray:
+    """Single-channel binary mask (0/255) for the red color channel (wraps
+    around hue 0, so it's the OR of two ranges)."""
+    mask1 = cv2.inRange(hsv_frame, RED_LOW1, RED_HIGH1)
+    mask2 = cv2.inRange(hsv_frame, RED_LOW2, RED_HIGH2)
+    # dst=mask1 reuses mask1's buffer for the result instead of allocating a new
+    # array - mask1 is a throwaway intermediate, never used after this line.
+    return cv2.bitwise_or(mask1, mask2, dst=mask1)
 
-def get_red_mask(hsv_frame: np.ndarray, image: np.ndarray) -> np.ndarray:
-    """Generates a mask for the red color channel.
 
-    Args:
-        hsv_frame: The image in HSV format.
-        image: The original BGR image.
+def get_white_mask(hsv_frame: np.ndarray) -> np.ndarray:
+    """Single-channel binary mask (0/255) for the white color channel."""
+    return cv2.inRange(hsv_frame, WHITE_LOW, WHITE_HIGH)
 
-    Returns:
-        The masked image for the red color channel.
-    """
-    low_red1 = np.array([0, 70, 50])
-    high_red1 = np.array([10, 255, 255])
-    low_red2 = np.array([170, 70, 50])
-    high_red2 = np.array([180, 255, 255])
 
-    mask1 = cv2.inRange(hsv_frame, low_red1, high_red1)
-    mask2 = cv2.inRange(hsv_frame, low_red2, high_red2)
-    mask = mask1 | mask2
-    return cv2.bitwise_and(image, image, mask=mask)
+def get_gray_mask(hsv_frame: np.ndarray) -> np.ndarray:
+    """Single-channel binary mask (0/255) for the gray color channel."""
+    return cv2.inRange(hsv_frame, GRAY_LOW, GRAY_HIGH)
 
-def get_white_mask(hsv_frame: np.ndarray, image: np.ndarray) -> np.ndarray:
-    """Generates a mask for the white color channel.
-
-    Args:
-        hsv_frame: The image in HSV format.
-        image: The original BGR image.
-
-    Returns:
-        The masked image for the white color channel.
-    """
-    low_white = np.array([0, 0, 168])
-    high_white = np.array([172, 111, 255])
-    mask = cv2.inRange(hsv_frame, low_white, high_white)
-    return cv2.bitwise_and(image, image, mask=mask)
-
-def get_gray_mask(hsv_frame: np.ndarray, image: np.ndarray) -> np.ndarray:
-    """Generates a mask for the gray color channel.
-
-    Args:
-        hsv_frame: The image in HSV format.
-        image: The original BGR image.
-
-    Returns:
-        The masked image for the gray color channel.
-    """
-    low_gray = np.array([0, 0, 115])
-    high_gray = np.array([180, 25, 135])
-    mask = cv2.inRange(hsv_frame, low_gray, high_gray)
-    return cv2.bitwise_and(image, image, mask=mask)
 
 # Channel mask builders mapping. To add a new color channel, define a new mask function and add it here.
 # This dictionary is used in build_all_masks to generate masks for active channels.
+# Iteration order also defines classify_channel's tie-break precedence (first
+# active channel in this order wins if a pixel somehow matched more than one).
 
 MASK_BUILDERS = {
     "green": get_green_mask,
@@ -120,36 +100,53 @@ def build_all_masks(frame: np.ndarray, active_channels: Dict[str, bool]) -> Dict
         active_channels: {"green": bool, "yellow": bool, "red": bool, "white": bool, "gray": bool}
 
     Returns:
-        A dictionary of active channel masks: {"green": mask, "yellow": mask, ...}
+        A dictionary of active channel masks: {"green": mask, "yellow": mask, ...}.
+        Each mask is a single-channel uint8 array (0 or 255), not a BGR image.
     """
     hsv_frame = hsv_conversion(frame)
     masks = {}
     for name, builder in MASK_BUILDERS.items():
         if active_channels.get(name, True):
-            masks[name] = builder(hsv_frame, frame)
+            masks[name] = builder(hsv_frame)
     return masks
 
-def build_combined_mask(masks: Dict[str, np.ndarray], frame_shape: tuple) -> np.ndarray:
-    """Combines multiple color masks into a single image (bitwise OR).
+def build_combined_mask(frame: np.ndarray, masks: Dict[str, np.ndarray]) -> np.ndarray:
+    """Combines all active single-channel masks into one binary mask (bitwise
+    OR), then colorizes it against `frame` exactly once.
 
-    This is the main optimization that allows PaddleOCR/RKNN detection to run once
-    instead of four times.
+    This produces a pixel-identical result to the old approach (BGR-colorize
+    each channel individually via bitwise_and, then bitwise_or the colored
+    images together), because bitwise_and(frame, frame, mask=mask) is just
+    "frame's pixel where mask is set, else zero" - ORing several of those
+    together is equivalent to first ORing the masks, then applying that
+    combined mask to frame once. The difference is *how much* is allocated:
+    old: up to 5 full BGR images (one bitwise_and per channel) plus up to 4
+    more full BGR images for the OR-reduction chain. new: the single-channel
+    masks already needed for classify_channel (no extra cost), one small
+    single-channel copy, and exactly one final BGR image. Verified
+    pixel-for-pixel identical against the old implementation on real footage
+    (see PR/commit notes) - this is not a behavior change, only fewer bytes moved.
 
     Args:
-        masks: Output of build_all_masks (active channels).
-        frame_shape: Dimensions of the original frame (h, w, 3); used to create
-            an empty image if no channels are active.
+        frame: Original BGR frame (used both for its shape and to colorize the
+            final combined mask).
+        masks: Output of build_all_masks (active channels' single-channel masks).
 
     Returns:
-        A combined image containing all active color channels.
+        A BGR image containing all active color channels, black elsewhere -
+        the same image previously produced by this function.
     """
     if not masks:
-        return np.zeros(frame_shape, dtype=np.uint8)
+        return np.zeros_like(frame)
 
-    combined = None
-    for masked_image in masks.values():
-        combined = masked_image if combined is None else cv2.bitwise_or(combined, masked_image)
-    return combined
+    mask_iter = iter(masks.values())
+    # .copy(): masks.values() are the same array objects classify_channel/
+    # annotate_frame will read afterwards - the OR-accumulation below must not
+    # mutate the first channel's own mask in place.
+    combined_mask = next(mask_iter).copy()
+    for mask in mask_iter:
+        cv2.bitwise_or(combined_mask, mask, dst=combined_mask)
+    return cv2.bitwise_and(frame, frame, mask=combined_mask)
 
 def classify_channel(masks: Dict[str, np.ndarray], cx: int, cy: int) -> str:
     """Classifies the color channel of a detected text box based on its center pixel.
@@ -161,8 +158,21 @@ def classify_channel(masks: Dict[str, np.ndarray], cx: int, cy: int) -> str:
     Returns:
         Channel name ("green", "yellow", "red", "white", "gray") or "unknown" if not found in any active mask.
     """
-    for name, masked_image in masks.items():
-        h, w = masked_image.shape[:2]
-        if 0 <= cy < h and 0 <= cx < w and masked_image[cy, cx].any():
+    if not masks:
+        return "unknown"
+
+    # All masks share the frame's shape, so the bounds check only needs to run
+    # once per box instead of once per channel per box (previously re-derived
+    # and re-checked inside the loop for every single channel).
+    h, w = next(iter(masks.values())).shape[:2]
+    if not (0 <= cy < h and 0 <= cx < w):
+        return "unknown"
+
+    for name, mask in masks.items():
+        # Masks are single-channel now, so `mask[cy, cx]` is already a plain
+        # scalar - a direct truthiness check is equivalent to the old `.any()`
+        # (which only ever had one value to check anyway) without going
+        # through numpy's reduction machinery for it.
+        if mask[cy, cx]:
             return name
     return "unknown"

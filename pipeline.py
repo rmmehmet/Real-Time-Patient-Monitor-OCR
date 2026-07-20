@@ -44,7 +44,7 @@ class OCRPipeline:
         with measure("HSV Color Mask"):
             masks = build_all_masks(frame, active_channels)
         with measure("Mask Combine"):
-            combined = build_combined_mask(masks, frame.shape)
+            combined = build_combined_mask(frame, masks)
 
         # backend.infer() is not wrapped in a single measure() here: when a
         # FrameProfiler has been attached via backend.attach_profiler(), the
@@ -54,6 +54,13 @@ class OCRPipeline:
         results = self.backend.infer(combined)
 
         with measure("Visualization"):
+            # frame.copy() is kept deliberately (not a wasted allocation): it
+            # gives annotate_frame a canvas independent from the caller's
+            # `frame` reference, so process_frame never surprises a caller by
+            # mutating the frame it was handed. The copy is a single ~O(H*W*3)
+            # memcpy - negligible next to Detection/Recognition (measured in
+            # the tens-to-hundreds of ms), so removing it would trade a real
+            # safety guarantee for an unmeasurable gain.
             output = frame.copy()
             annotate_frame(output, results, masks)
 
