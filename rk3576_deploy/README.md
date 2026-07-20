@@ -12,12 +12,12 @@ HSV/ROI-Merge/profiling katmanında.
 
 | Dosya | Ne işe yarar |
 |---|---|
-| `det.rknn` | Detection modeli (`en_PP-OCRv3_det_infer` - PC'nin `lang="en"` ile kullandığı AYNI checkpoint, PaddleOCR'da "en" için v4 detection modeli yayınlanmadığı için v3, FP16, sabit 1×3×960×960 giriş) |
-| `rec.rknn` | Recognition modeli (`en_PP-OCRv4_rec_infer` - PC ile AYNI checkpoint, FP16, sabit **8**×3×48×320 giriş — `model_conversion/` scriptlerinin `--rec-batch 8`'i ile export edildi, bkz. aşağıdaki not) |
-| `latin_dict.txt` | Recognition karakter sözlüğü (CTC decode için gerekli) |
+| `models/det_pp_en.rknn` | Detection modeli (`en_PP-OCRv3_det_infer` - PC'nin `lang="en"` ile kullandığı AYNI checkpoint, PaddleOCR'da "en" için v4 detection modeli yayınlanmadığı için v3, FP16, sabit 1×3×960×960 giriş) |
+| `models/rec_pp_en.rknn` | Recognition modeli (`en_PP-OCRv4_rec_infer` - PC ile AYNI checkpoint, FP16, sabit **8**×3×48×320 giriş — `model_conversion/` scriptlerinin `--rec-batch 8`'i ile export edildi, bkz. aşağıdaki not) |
+| `models/en_dict.txt` | Recognition karakter sözlüğü (CTC decode için gerekli - PaddleOCR'ın kendi `ppocr/utils/en_dict.txt`'i, `rec_pp_en.rknn` ile AYNI checkpoint'in sözlüğü; `load_char_dict()` PaddleOCR'ın `use_space_char=True` davranışını taklit edip sona bir boşluk karakteri ekler, bkz. `infer_hsv_onnx_video.py`) |
 | `pp_ocr_pre_post.py` | Preprocessing/postprocessing fonksiyonları (export sırasında kullanılanla BİREBİR aynı olmalı — değiştirme) |
 | `hsv_mask.py` | HSV renk maskeleme (ana projenin `color_masks.py`'siyle aynı eşikler: green/yellow/white/red) |
-| `roi_merge.py` | Label/value eşleştirme (ana projenin `roi_merge.py`'siyle birebir aynı mantık) - detection'ın bulduğu ~50-60 kutuyu recognition'a gitmeden önce ~5-15'e indirger |
+| `roi_merge.py` | Label/value eşleştirme + konumsal kümeleme (ana projenin `roi_merge.py`'siyle birebir aynı mantık) - detection'ın bulduğu ~50-60 kutuyu recognition'a gitmeden önce ~5-15'e indirger |
 | `profiler.py` | Ana projedeki `profiler.py` ile birebir aynı (`FrameProfiler`) - değişiklik yok |
 | `engines.py` | Motor sınıfları — `OnnxEngine` / `RknnSimEngine` / `BoardEngine` (`build_engine()` ile seçilir) |
 | `infer_hsv_onnx_video.py` | Giriş noktası — CLI + video döngüsü, yukarıdaki modülleri birleştirir |
@@ -35,13 +35,21 @@ Ana projedeki (`../README.md`'de detaylı anlatılan) mantığın birebir aynıs
 2. `roi_merge.group_rois_by_color` — her kutunun rengini, kutunun TÜM bölgesi üzerinden
    çoğunluk oyuyla belirler; ayrıca doluluk oranı (`fill_ratio`) düşükse (dalga formu
    çizgisi gibi ince/sahte kutular) kutuyu tamamen eler.
-3. `roi_merge.classify_value_label_rois` — bir renk grubunda kutuları alana göre sıralayıp
+3. `roi_merge._cluster_by_proximity` — TEK bir renk (örn. beyaz) ayni anda birbiriyle
+   alakasız birden fazla alanı kapsayabiliyor (`Tperi` etiketi, `etCO2` etiket+değer,
+   `awRR` etiket+değer, CO2 dalga formunun eksen sayıları, footer butonları - hepsi
+   beyaz). Bir sonraki adımın (alan sıçraması) TÜM renk grubu üzerinde tek seferde
+   çalışması gerçek görüntüde bazı alanları (örn. `etCO2`/`awRR`) tamamen kaybettiriyordu
+   - bu yüzden alan sıçraması çalışmadan ÖNCE, aynı renkteki kutular merkez-merkez
+   mesafesi `DEFAULT_CLUSTER_DISTANCE` (220px) içindeyse aynı kümeye (geçişli olarak)
+   toplanır; sonraki adım her kümeyi ayrı ayrı işler.
+4. `roi_merge.classify_value_label_rois` — bir kümede kutuları alana göre sıralayıp
    en büyük ORANSAL sıçramayı bulur; sıçramanın altı label, üstü value adayı.
-4. `roi_merge.match_labels_with_values` — her label'ı en yakın (Öklid mesafesi) value ile
+5. `roi_merge.match_labels_with_values` — her label'ı en yakın (Öklid mesafesi) value ile
    eşleştirir, greedy + bire-bir.
-5. `roi_merge.prepare_ocr_rois` — yukarıdakileri birleştirir; bir renk grubunda HİÇ value
+6. `roi_merge.prepare_ocr_rois` — yukarıdakileri birleştirir; bir kümede HİÇ value
    bulunamazsa (detector zaten label+value'yu TEK kutuda birleştirmişse, örn. NIBP'nin
-   "Sys.122/80"si) o grubun kutuları "passthrough" olarak tek tek tanınır (elenmez, sadece
+   "Sys.122/80"si) o kümenin kutuları "passthrough" olarak tek tek tanınır (elenmez, sadece
    {label: value} sözlüğüne giremezler).
 
 Sadece eşleşen çiftler + passthrough kutuları `rec_preprocess`/`run_rec`/`ctc_greedy_decode`'a
@@ -62,15 +70,18 @@ toplamı olarak raporlanmak zorundaydı.
 `--profile` verilmese bile `Vitals: {...}` satırı her karede yazdırılır - profiling'den
 bağımsız.
 
-## Önemli: rec.rknn artık sabit batch=8 ile export ediliyor
+## rec.rknn artık sabit batch=8 ile export ediliyor (runtime tarafı da güncellendi)
 
 `../model_conversion/paddle_to_onnx.py` ve `../model_conversion/onnx_to_rknn.py` artık
 `--rec-batch` parametresi alıyor (varsayılan 8) - `rec.rknn`'in giriş şekli artık
-`8×3×48×320` (önceden `1×3×48×320`'ydi). **Bu, bu klasördeki `infer_hsv_onnx_video.py` +
-`engines.py`'nin recognition adımını da güncellemeyi gerektirir** - şu an bu dosyalar
-her ROI'yi TEK TEK (`1×3×48×320`) recognition'a veriyor, yeni modelle bu shape
-uyuşmazlığından RKNN hata verir. Yeni `rec.rknn`'i karta atmadan önce runtime tarafını
-da batch=8'e göre güncellemem gerekiyor - henüz yapılmadı.
+`8×3×48×320` (önceden `1×3×48×320`'ydi). Bu klasördeki `infer_hsv_onnx_video.py`
+(`REC_BATCH_SIZE = 8`, `recognize_batched()`) ve `engines.py` (`RknnSimEngine`'in
+`rec_batch_size` parametresi) bu sabit batch şeklini bekleyecek şekilde güncellendi:
+seçilen kırpmalar 8'lik sabit parçalara bölünüyor, 8'e tam bölünmeyen son parça
+sıfır-dolgu (dummy) kırpmalarla tamamlanıyor (dummy satırların çıktısı atılıyor, sadece
+gerçek ROI'lerin sonucu kullanılıyor). `REC_BATCH_SIZE`, model export'undaki
+`--rec-batch` değeriyle BİREBİR aynı olmalı - farklı bir `rec.rknn`/`rec.onnx` ile
+çalışıyorsan bu sabiti ona göre güncelle.
 
 ```bash
 pip install opencv-python numpy   # ekran yoksa: opencv-python-headless
@@ -83,8 +94,8 @@ pip install opencv-python numpy   # ekran yoksa: opencv-python-headless
 ```bash
 python3 infer_hsv_onnx_video.py --engine board \
     --video 0 \
-    --det-model ./det.rknn --rec-model ./rec.rknn \
-    --char-dict ./latin_dict.txt \
+    --det-model ./models/det_pp_en.rknn --rec-model ./models/rec_pp_en.rknn \
+    --char-dict ./models/en_dict.txt \
     --no-display
 ```
 
@@ -104,10 +115,24 @@ simulator üzerinden gerçek monitör görüntüsüyle test edildi, ONNX referan
 neredeyse birebir aynı sonucu verdi (78 kutu, `HR`/`SpO2`/`etCO2`/`NBP`/`Pulse` vb.
 doğru okundu). Kartta tekrar denerken bu güncel dosyayı kullan.
 
+## Düzeltme geçmişi (2026-07-20)
+
+- **Model checkpoint'i İngilizceye (en) çevrildi:** `det.rknn`/`rec.rknn` artık Multilingual/Latin
+  değil, PC'nin `lang="en"` ile gerçekte kullandığı checkpoint'lerden (`en_PP-OCRv3_det_infer`,
+  `en_PP-OCRv4_rec_infer`) export ediliyor - bkz. yukarıdaki "İçerik" tablosu.
+- **Recognition batch=8:** `rec.rknn` artık sabit `8×3×48×320` giriş şekliyle export ediliyor,
+  runtime (`infer_hsv_onnx_video.py`/`engines.py`) buna göre güncellendi - bkz. yukarıdaki bölüm.
+- **`roi_merge.py`'ye konumsal kümeleme eklendi** (`_cluster_by_proximity`) - gerçek görüntüde
+  bir renk grubunun (özellikle beyaz: `Tperi`, `etCO2`, `awRR`, CO2 dalga formu eksen sayıları
+  hepsi aynı anda) tek bir global alan-sıçramasıyla bölünmesi bazı alanları (`etCO2`/`awRR`)
+  tamamen kaybettiriyordu - ana projedeki `README.md`'nin "Label/value matching" bölümünde detaylı
+  anlatılıyor. 664 satırlık ground truth benchmark'ta doğrulandı: %51.6 → %54.2, gerileme yok.
+
 ## Dikkat edilmesi gerekenler
 
 - **`--engine board` seçilmeli** — `onnx` ve `rknn-sim` modları sadece WSL/PC tarafında simülasyon için, kartta çalışmaz (rknn-toolkit2 yok, sadece rknn-toolkit-lite2/`rknnlite` var).
 - Modeller **quantize edilmemiş (FP16)** — INT8 kalibrasyonu yapılmadı, bu yüzden ek bir kalibrasyon seti/dataset.txt gerekmiyor.
 - `pp_ocr_pre_post.py`'nin preprocessing SAYILARI (letterbox 960×960, mean/std, resize oranları) export sırasında kullanılanla birebir aynı kalmalı.
 - HSV renk eşikleri (green/yellow/white/red) script içinde ana projenin `color_masks.py` ile aynı sabit değerler — monitörün gerçek renkleri farklıysa `../hsv-find.py` ile yeniden ayarlanabilir.
-- `roi_merge.py`'deki `DEFAULT_VALUE_AREA_RATIO`/`DEFAULT_MAX_MATCH_DISTANCE`/`DEFAULT_MIN_FILL_RATIO` da HSV eşikleri gibi sezgisel varsayılanlar — farklı bir monitör yerleşiminde eşleşmeler yanlış görünüyorsa yeniden ayarlanması gerekebilir (bkz. ana projedeki `roi_merge.py`'nin aynı notu).
+- `roi_merge.py`'deki `DEFAULT_VALUE_AREA_RATIO`/`DEFAULT_MAX_MATCH_DISTANCE`/`DEFAULT_MIN_FILL_RATIO`/`DEFAULT_CLUSTER_DISTANCE` da HSV eşikleri gibi sezgisel varsayılanlar — farklı bir monitör yerleşiminde eşleşmeler yanlış görünüyorsa yeniden ayarlanması gerekebilir (bkz. ana projedeki `roi_merge.py`'nin aynı notu).
+- `REC_BATCH_SIZE` (`infer_hsv_onnx_video.py`) modelin gerçek export batch boyutuyla (`--rec-batch`) BİREBİR aynı olmalı, aksi halde RKNN shape hatası verir.

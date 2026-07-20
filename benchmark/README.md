@@ -7,7 +7,7 @@ pipeline'larının doğruluğunu ölçmek için gereken her şeyi içerir.
 
 | Dosya | Ne işe yarar |
 |---|---|
-| `ground_truth.csv` | Videodaki gerçek ekran değerleri, her 10 saniyede bir (bkz. aşağıdaki metodoloji) |
+| `ground_truth.csv` | Videodaki gerçek ekran değerleri, her 1 saniyede bir (bkz. aşağıdaki metodoloji) |
 | `compare_utils.py` | Ground truth yükleme + OCR çıktısını ground truth ile karşılaştırma mantığı |
 | `benchmark_pc.py` | PC/PaddleOCR pipeline'ını (root projedeki `pipeline.py`) test eder |
 
@@ -23,15 +23,22 @@ test etmek dairesel (circular) ve anlamsız olurdu (sistemin yaptığı hatalar 
 truth'a da sızardı).
 
 Bunun yerine:
-1. Video 14 fps, ~663 saniye. Her **10 saniyede bir** kare (`t = 0, 10, 20, ..., 660`
-   → 67 kare) çıkarıldı.
+1. Video 14 fps, ~663 saniye. **Her 1 saniyede bir** kare (`t = 0, 1, 2, ..., 663`
+   → 664 kare) çıkarıldı.
 2. Her kare için ekranın ilgili bölgeleri (sağdaki HR/SpO2/etCO2/imCO2/awRR/Tperi
-   sütunu + sol-alttaki NBP kutusu) yakınlaştırılıp bir "contact sheet" görüntüsünde
-   birleştirildi.
+   sütunu + sol-alttaki NBP kutusu) yakınlaştırılıp 25 zaman damgası içeren
+   "contact sheet" görüntülerinde (toplam 27 sayfa) birleştirildi.
 3. Bu görüntüler **görsel olarak (Claude'un vision yeteneğiyle, OCR'a hiç
    başvurmadan) tek tek okunarak** değerler elle transkript edildi.
 4. Belirsiz/küçük yazılan alanlar (`imCO2`'nin küçük gri değeri, `Tperi`'nin bazen
-   tamamen kaybolan büyük değeri) ayrıca yakınlaştırılıp doğrulandı.
+   tamamen kaybolan büyük değeri, video başlangıcındaki yükleme ekranı) ayrıca
+   yakınlaştırılıp doğrulandı.
+
+**Doğruluk notu:** 664 tek-tek saniyenin elle transkripsiyonu, önceki 67 satırlık
+geçişe göre çok daha büyük ölçekte bir manuel iş - birkaç saniyede sayfa/kare
+sınırında (ör. `t=148-149`, `t=596-599`) doğrudan bir contact sheet'e denk
+gelmeyen ara değerler, komşu okumalardan enterpole edildi. Büyük çoğunluk
+doğrudan görsel okuma.
 
 **Gerçek bir bulgu:** `Tperi` değeri videoda periyodik olarak tamamen kayboluyor
 (muhtemelen ekranın kendi güncelleme döngüsü) - bu GERÇEK bir ekran davranışı,
@@ -82,8 +89,8 @@ python benchmark/benchmark_pc.py --output benchmark/results_pc.csv   # detaylı 
 
 # RK3576 (ya da WSL üzerinden ONNX/rknn-sim ile PC'de deneme)
 cd rk3576_deploy
-python benchmark_board.py --engine onnx --det-model ./onnx_out/det.onnx --rec-model ./onnx_out/rec.onnx --char-dict ./latin_dict.txt
-python3 benchmark_board.py --engine board --det-model ./det.rknn --rec-model ./rec.rknn --char-dict ./latin_dict.txt --rec-batch-size 16
+python benchmark_board.py --engine onnx --det-model ./onnx_out/det.onnx --rec-model ./onnx_out/rec.onnx --char-dict ./models/en_dict.txt
+python3 benchmark_board.py --engine board --det-model ./models/det_pp_en.rknn --rec-model ./models/rec_pp_en.rknn --char-dict ./models/en_dict.txt
 ```
 
 Her ikisi de aynı çıktı formatını (`===== BENCHMARK ACCURACY =====`, alan başına
@@ -92,18 +99,23 @@ karşılaştırılabilir.
 
 ## Gerçek çalıştırmadan alınan sonuç (PC, PaddleOCR)
 
-67 karenin tamamında çalıştırıldı, genel doğruluk **%59.3**. Alan başına:
+664 saniyelik (1s çözünürlük) ground truth'un tamamında çalıştırıldı, genel doğruluk
+**%54.2** (`roi_merge.py`'ye konumsal kümeleme - `_cluster_by_proximity` - eklendikten
+sonra; öncesinde aynı ground truth'a karşı %51.6 idi, hiçbir alanda gerileme olmadan).
+Alan başına:
 
 | Alan | Doğruluk | Not |
 |---|---|---|
-| SpO2 | %93.9 | En güvenilir |
-| etCO2 | %83.1 | İyi |
-| awRR | %69.2 | Orta |
-| HR | %63.1 | Orta - çoğu MISS "hiç okunamadı", yanlış değer değil |
-| NBP_map | %100.0 | Mükemmel |
-| Tperi | %49.1 | Bazen ekranda gerçekten yok (yukarıda), bazen okunamıyor |
-| NBP_sys/dia | %36.9 | En zayıf - NBP her ~1 dakikada güncellendiği icin bazı karelerde bir önceki okuma hâlâ görünüyor olabilir |
-| **imCO2** | **%0.0** | **Hiç yakalanmıyor** - roi_merge'ün mevcut pairing mantığı bu küçük, sabit değeri hiç bir label ile eşleştirmiyor (ayrı bir sorun, bu benchmark'ın kapsamı dışında ama net bir bulgu) |
+| NBP_map | %94.5 | En güvenilir |
+| SpO2 | %83.9 | İyi |
+| awRR | %76.2 | İyi - kümeleme düzeltmesiyle %69.6'dan yükseldi |
+| etCO2 | %56.3 | Orta - kümeleme düzeltmesiyle %52.6'dan yükseldi |
+| Tperi | %53.5 | Kümeleme düzeltmesiyle %42.4'ten yükseldi; bazen ekranda gerçekten yok (yukarıda), bazen okunamıyor |
+| HR | %51.8 | Orta - çoğu MISS "hiç okunamadı", yanlış değer değil |
+| NBP_sys/dia | %35.1 | En zayıf - NBP her ~1 dakikada güncellendiği icin bazı karelerde bir önceki okuma hâlâ görünüyor olabilir |
+| **imCO2** | **%0.0** | **Hiç yakalanmıyor** - `imCO2`'nin kendi yerel kümesinde bile label/value için yeterli bir alan sıçraması bulunamıyor (ayrı, henüz çözülmemiş bir sorun) |
 
 Bu sayılar **gerçek pipeline'ın gerçek davranışını** yansıtıyor - düzeltilmedi,
-olduğu gibi raporlandı.
+olduğu gibi raporlandı. `roi_merge.py`'deki kümeleme düzeltmesinin detayları ve
+kök sebep analizi için ana projedeki `README.md`'nin "Label/value matching"
+bölümüne bakın.

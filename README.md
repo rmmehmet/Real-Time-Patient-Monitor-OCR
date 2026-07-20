@@ -99,7 +99,10 @@ detector boxes (~60)
 group_rois_by_color()        color-isolated groups (green/yellow/white/red never mix)
       |
       v
-classify_value_label_rois()  per color group: value candidates vs label candidates, by area
+_cluster_by_proximity()      per color group: split into spatially-separate field clusters
+      |
+      v
+classify_value_label_rois()  per cluster: value candidates vs label candidates, by area
       |
       v
 match_labels_with_values()   nearest-neighbor, one label <-> one value, greedy + distance-capped
@@ -116,7 +119,19 @@ only matched pairs -> cropped -> text_recognizer -> {label_text: value_text}
    the box's region), and groups boxes by color. A box that doesn't land in any active color
    (`"unknown"`) is dropped immediately — it can't be a label or value candidate either way.
 
-2. **`classify_value_label_rois`** — within *one* color group, splits boxes into value candidates
+2. **`_cluster_by_proximity`** — a single color can cover several unrelated on-screen fields at once
+   (e.g. white covers `Tperi`'s label, `etCO2`'s label+value, `awRR`'s label+value, `imCO2`, the CO2
+   waveform's axis numbers, and footer button captions, all simultaneously). Splitting the *next*
+   step's value/label boundary across an entire color group at once breaks badly in that case —
+   confirmed on real footage: the one group-wide area jump can isolate a single stray box as "the
+   only label" and lump every other field's label *and* value together as "values", silently
+   dropping whichever fields land on the wrong side (`etCO2`/`awRR` disappeared entirely in some
+   frames). This step connects any two same-color boxes within `DEFAULT_CLUSTER_DISTANCE` pixels of
+   each other (transitively) into one cluster *before* the area split runs, so that split only ever
+   has to find the boundary within one field's own local box cluster, where the label/value size gap
+   is actually clean.
+
+3. **`classify_value_label_rois`** — within *one* spatial cluster, splits boxes into value candidates
    (the real, current reading — always the biggest font on screen) and label candidates (the
    parameter's name, and everything else: alarm limits, footer buttons, etc.). The obvious approach
    — "value if area ≥ some ratio × the group's median area" — **doesn't work**: a color group mixes
@@ -124,20 +139,20 @@ only matched pairs -> cropped -> text_recognizer -> {label_text: value_text}
    median lands in "small label" territory. A longer label string (e.g. `"etCO2"`, wide only
    because of its character count, not its font size) can then slip past a median-based threshold
    and get misclassified as a value — confirmed on real footage, where this produced garbage pairs
-   like `{"Trends": "awRR"}`. Instead, this sorts the group by area and finds the single biggest
+   like `{"Trends": "awRR"}`. Instead, this sorts the cluster by area and finds the single biggest
    *proportional jump* between consecutive areas: real label/value boundaries show a clean 4-6x
    jump, while two boxes with the same role (two labels, or two values) never differ by nearly that
    much. Everything below that jump is a label; everything at/above it is a value. This adapts per
-   color group instead of assuming one fixed ratio works everywhere, and still supports more than
-   one label+value pair per color (e.g. white `SYS/120`, `DIA/80`, `MAP/95` all in one group — each
-   box only needs to clear the group's own jump point, not compete for one "biggest box" slot).
+   cluster instead of assuming one fixed ratio works everywhere, and still supports more than
+   one label+value pair per cluster (e.g. white `SYS/120`, `DIA/80`, `MAP/95` all in one cluster —
+   each box only needs to clear its own cluster's jump point, not compete for one "biggest box" slot).
 
-3. **`match_labels_with_values`** — pairs each label with its nearest value by center-to-center
+4. **`match_labels_with_values`** — pairs each label with its nearest value by center-to-center
    Euclidean distance (`sqrt((lx-vx)² + (ly-vy)²)`), resolved greedily closest-first and strictly
    one-to-one (a value already claimed by one label is never reused by another). An optional
    `max_distance` cap can reject a pairing if even the nearest candidate is implausibly far away.
 
-4. **`prepare_ocr_rois`** glues the three steps together per color group and returns
+5. **`prepare_ocr_rois`** glues the four steps together per color group/cluster and returns
    `(label_index, value_index)` pairs. Only boxes appearing in a pair get cropped and recognized —
    in `ocr_backend/paddle_backend.py`, which calls `text_detector`/`text_recognizer` directly
    instead of PaddleOCR's single `ocr()` call, specifically so there's a place to intercept boxes
@@ -146,9 +161,12 @@ only matched pairs -> cropped -> text_recognizer -> {label_text: value_text}
    same bar the visual overlay already applies.
 
 **Known limitation:** this is heuristic, tuned against the sample footage in `media/`, not a
-guaranteed-correct algorithm. `DEFAULT_VALUE_AREA_RATIO` (3.0) and `DEFAULT_MAX_MATCH_DISTANCE`
-(`None`, uncapped) in `roi_merge.py` are the two knobs to retune if pairings look wrong on a
-different monitor layout — same empirical-tuning expectation as the HSV bounds above.
+guaranteed-correct algorithm. `DEFAULT_VALUE_AREA_RATIO` (3.0), `DEFAULT_MAX_MATCH_DISTANCE`
+(`None`, uncapped), and `DEFAULT_CLUSTER_DISTANCE` (220px) in `roi_merge.py` are the three knobs to
+retune if pairings look wrong on a different monitor layout — same empirical-tuning expectation as
+the HSV bounds above. Verified against the 664-row ground truth benchmark in `benchmark/`: adding
+the proximity-clustering step raised overall accuracy from 51.6% to 54.2% with no per-field
+regressions (see `benchmark/README.md`).
 
 ---
 
@@ -170,6 +188,7 @@ ocr_backend/
                         Detection/Recognition sub-stages individually (see below)
   __init__.py          get_backend() factory
 rk3576_deploy/         RK3576 (RKNN/NPU) deployment: ONNX/RKNN engines, board inference script
+benchmark/              Ground-truth accuracy benchmark (PC) - see benchmark/README.md
 hsv-find.py            Interactive HSV/BGR pixel inspector used to sample/tune inRange bounds
 media/                 Sample monitor footage for local testing
 ```
@@ -389,10 +408,11 @@ exact HSV range of the text you're missing and update the corresponding `*_LOW`/
 `rk3576_deploy/` contains the full RKNN conversion and on-device inference path: ONNX export,
 RKNN-toolkit2 conversion, a simulator engine for testing off-board, and a `board` engine that loads
 `.rknn` models directly through `rknnlite.api.RKNNLite`. See `rk3576_deploy/README.md` for
-conversion steps and board-specific usage. This path does not yet have the ROI Merge label/value
-matching step — it runs the same detect→recognize flow described in "How it works" prior to ROI
-Merge being added, and would need `roi_merge.py`'s `prepare_ocr_rois()` wired in between its own
-det/rec calls to get the same recognition-count reduction as the PaddleOCR path.
+conversion steps and board-specific usage. This path has its own self-contained copy of the HSV
+masking, ROI Merge (label/value matching, including the proximity-clustering step above), and
+per-stage profiling logic — kept in sync with this project's `color_masks.py`/`roi_merge.py`/
+`profiler.py` but importing nothing from the parent directory, so the folder can be copied onto the
+board on its own.
 
 ---
 
