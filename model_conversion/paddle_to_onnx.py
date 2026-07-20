@@ -48,6 +48,17 @@ REC_INPUT_SHAPE = (48, 320)    # (H, W)
 REC_BATCH_DEFAULT = 8
 
 
+def print_model_info(name: str, model_dir: str, save_file: str, batch: int, h: int, w: int) -> None:
+    """Konsola modelle ilgili ozet bilgi yazdirir - hangi Paddle modelinden
+    uretildigi, sabit giris sekli ve cikan .onnx dosyasinin boyutu (MB).
+    Dosyaya yazmiyor, sadece stdout - kullanicinin istedigi budur."""
+    size_mb = Path(save_file).stat().st_size / (1024 * 1024)
+    print(f"[{name}] kaynak Paddle modeli : {model_dir}")
+    print(f"[{name}] cikan .onnx          : {save_file}")
+    print(f"[{name}] giris sekli          : {batch}x3x{h}x{w}")
+    print(f"[{name}] dosya boyutu         : {size_mb:.2f} MB")
+
+
 def export_to_onnx(model_dir: str, save_file: str, input_shape: tuple, batch: int = 1) -> None:
     """Exports with a dynamic shape using
     paddle2onnx, then fixes the input shape using paddle2onnx.optimize.
@@ -112,11 +123,16 @@ def main() -> None:
     )
     args = parser.parse_args()
 
+    det_h, det_w = args.det_input_shape
+    rec_h, rec_w = args.rec_input_shape
+
     print("=== Detection: Paddle -> ONNX ===")
-    export_to_onnx(args.det_model_dir, args.det_onnx_out, tuple(args.det_input_shape), batch=1)
+    export_to_onnx(args.det_model_dir, args.det_onnx_out, (det_h, det_w), batch=1)
+    print_model_info("Detection", args.det_model_dir, args.det_onnx_out, 1, det_h, det_w)
 
     print("\n=== Recognition: Paddle -> ONNX ===")
-    export_to_onnx(args.rec_model_dir, args.rec_onnx_out, tuple(args.rec_input_shape), batch=args.rec_batch)
+    export_to_onnx(args.rec_model_dir, args.rec_onnx_out, (rec_h, rec_w), batch=args.rec_batch)
+    print_model_info("Recognition", args.rec_model_dir, args.rec_onnx_out, args.rec_batch, rec_h, rec_w)
 
 
 if __name__ == "__main__":

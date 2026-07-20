@@ -35,6 +35,18 @@ REC_INPUT_SHAPE = (48, 320)    # (H, W)
 REC_BATCH_DEFAULT = 8
 
 
+def print_model_info(name: str, onnx_path: str, save_path: str, input_size_list: list) -> None:
+    """Konsola modelle ilgili ozet bilgi yazdirir - kaynak .onnx, sabit giris
+    sekli ve cikan .rknn dosyasinin boyutu (MB). Dosyaya yazmiyor, sadece
+    stdout - kullanicinin istedigi budur."""
+    onnx_size_mb = Path(onnx_path).stat().st_size / (1024 * 1024)
+    rknn_size_mb = Path(save_path).stat().st_size / (1024 * 1024)
+    b, c, h, w = input_size_list
+    print(f"[{name}] kaynak .onnx  : {onnx_path} ({onnx_size_mb:.2f} MB)")
+    print(f"[{name}] cikan .rknn   : {save_path} ({rknn_size_mb:.2f} MB)")
+    print(f"[{name}] giris sekli   : {b}x{c}x{h}x{w} (FP16, quantization yok)")
+
+
 def convert_to_rknn(onnx_path: str, save_path: str, input_size_list: list) -> None:
     """Converts the ONNX model to an FP16 .rknn model (no quantization).
 
@@ -82,11 +94,16 @@ def main() -> None:
     det_h, det_w = args.det_input_shape
     rec_h, rec_w = args.rec_input_shape
 
+    det_input_size = [1, 3, det_h, det_w]
+    rec_input_size = [args.rec_batch, 3, rec_h, rec_w]
+
     print("=== Detection: ONNX -> RKNN ===")
-    convert_to_rknn(args.det_onnx, args.det_rknn_out, [1, 3, det_h, det_w])
+    convert_to_rknn(args.det_onnx, args.det_rknn_out, det_input_size)
+    print_model_info("Detection", args.det_onnx, args.det_rknn_out, det_input_size)
 
     print("\n=== Recognition: ONNX -> RKNN ===")
-    convert_to_rknn(args.rec_onnx, args.rec_rknn_out, [args.rec_batch, 3, rec_h, rec_w])
+    convert_to_rknn(args.rec_onnx, args.rec_rknn_out, rec_input_size)
+    print_model_info("Recognition", args.rec_onnx, args.rec_rknn_out, rec_input_size)
 
 
 if __name__ == "__main__":
