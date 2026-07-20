@@ -25,8 +25,13 @@ mantigiyla BIREBIR ayni):
        tanınmadan elenir.
     4) Her secilen kutuyu AYNI birlesik goruntuden kirp (orijinal frame'den
        DEGIL - ana proje de boyle yapiyor).
-    5) Her ROI icin AYRI AYRI recognition preprocess + inference + CTC decode
-       calistir (ana projedeki gibi tek tek, batch yok).
+    5) Secilen kirpmalari REC_BATCH_SIZE (varsayilan 8, model_conversion/'daki
+       --rec-batch ile AYNI olmali) buyuklugunde sabit parcalar halinde
+       recognition modeline ver (bkz. recognize_batched()) - rec.rknn/rec.onnx
+       artik SABIT batch=8 ile export edildigi icin (dinamik batch degil),
+       eksik kalan son parca kullanilmayan (dummy) kirpmalarla 8'e
+       tamamlanir; sadece gercek ROI'lerin ciktisi kullanilir.
+    6) Her ROI'nin cikan satirini AYRI AYRI CTC decode et.
     7) Guven skoru --min-confidence altindaysa kutuyu (ve varsa ciftini)
        ele - dalga formu gibi sahte tespitler zaten dusuk guvenle
        isaretleniyor.
@@ -36,6 +41,12 @@ mantigiyla BIREBIR ayni):
 Pre/post-processing fonksiyonlarinin SAYISAL mantigi (DET_INPUT_SHAPE,
 REC_INPUT_SHAPE, DB_* esikleri, mean/std, letterbox oranlari) bu klasordeki
 pp_ocr_pre_post.py'den export/build sirasinda kullanilanla BIREBIR ayni.
+
+ONEMLI - REC_BATCH_SIZE: rec.rknn/rec.onnx artik ../model_conversion/paddle_to_onnx.py
++ onnx_to_rknn.py'nin --rec-batch parametresiyle SABIT bir batch boyutunda export
+ediliyor (varsayilan 8) - PaddleOCR'in aksine bu modeller DINAMIK batch desteklemiyor
+(RKNN sabit sekil gerektiriyor). Bu yuzden burada da REC_BATCH_SIZE sabiti model
+export'uyla BIREBIR ayni olmali; farkli olursa run_rec() shape hatasi verir.
 
 KULLANIM (ONNX ile, Windows'ta da calisir - onnxruntime taşınabilir):
     python infer_hsv_onnx_video.py \
@@ -104,6 +115,55 @@ BLANK_LINE_AFTER = (
     "Crop Text Regions", "Recognition Decode", "OCR Result Merge",
 )
 
+# ../model_conversion/paddle_to_onnx.py + onnx_to_rknn.py'nin --rec-batch
+# varsayilanIYLA (8) BIREBIR ayni olmali - rec.rknn/rec.onnx artik bu sabit
+# batch boyutuyla export ediliyor (dinamik batch YOK, bkz. yukaridaki modul
+# docstring'i). Farkli bir rec modeliyle calisiyorsan bu sabiti degistir.
+REC_BATCH_SIZE = 8
+
+
+def recognize_batched(engine, char_dict, crops, profiler):
+    """rec.rknn/rec.onnx SABIT REC_BATCH_SIZE (varsayilan 8) giris bekledigi
+    icin (dinamik batch desteklenmiyor), secilen kirpmalar REC_BATCH_SIZE'lik
+    sabit parcalara bolunur; son parca eksikse (crops sayisi REC_BATCH_SIZE'a
+    tam bolunmuyorsa) modelin sabit sekline uymasi icin sifir-dolgu (dummy)
+    kirpmalarla tamamlanir - bu dummy satirlarin ciktisi ATILIR, sadece ilk
+    len(chunk) gercek ROI'nin sonucu kullanilir.
+
+    crops ile AYNI sirada, her kirpma icin bir (text, confidence) tuple'i
+    dondurur - cagiran kod (process_frame) tek tek islerken aldigi sonucun
+    BIREBIR aynisini alir.
+
+    Recognition Preprocess: hala her GERCEK ROI icin AYRI AYRI olculur (dummy
+    dolgu kirpmalar olculmez - gercek is degiller).
+    Recognition Inference: PER-BATCH olculur - REC_BATCH_SIZE'a sigan her
+    parca (dolgu dahil, cunku fiziksel olarak TEK bir inference cagrisi) icin
+    TEK bir olcum.
+    Recognition Decode: hala her GERCEK ROI icin AYRI AYRI olculur (dummy
+    satirlar hic decode edilmez).
+    """
+    results = [None] * len(crops)
+    for start in range(0, len(crops), REC_BATCH_SIZE):
+        chunk = crops[start:start + REC_BATCH_SIZE]
+
+        prepped = []
+        for crop in chunk:
+            with profiler.measure_roi("Recognition Preprocess"):
+                prepped.append(rec_preprocess(crop))
+
+        pad_count = REC_BATCH_SIZE - len(chunk)
+        if pad_count:
+            prepped.extend(np.zeros_like(prepped[0]) for _ in range(pad_count))
+        batch_input = np.concatenate(prepped, axis=0)  # (REC_BATCH_SIZE, 3, 48, 320)
+
+        with profiler.measure_roi("Recognition Inference"):
+            batch_output = engine.run_rec(batch_input)  # (REC_BATCH_SIZE, T, C)
+
+        for i in range(len(chunk)):
+            with profiler.measure_roi("Recognition Decode"):
+                results[start + i] = ctc_greedy_decode(batch_output[i], char_dict)
+    return results
+
 
 def process_frame(frame, engine, char_dict, active_channels, min_confidence, profiler):
     """Tek bir kareyi isler: HSV maske -> det -> ROI Merge -> (crop + batched rec) x
@@ -151,22 +211,27 @@ def process_frame(frame, engine, char_dict, active_channels, min_confidence, pro
     # kutulari, vb.) recognition'a hic gitmeden burada elenir.
     needed_indices = sorted({idx for pair in pairs for idx in pair} | set(passthrough))
 
-    texts_by_box_idx = {}
-    confident_indices = set()
+    # Onceki davranisla ayni: bos kirpmalar (crop.size == 0) recognition'a hic
+    # girmez - bu yuzden sabit batch'e sadece GECERLI kirpmalari (ve onlarin
+    # box_idx'lerini, ayni sirada) ekliyoruz.
+    valid_box_indices = []
+    valid_crops = []
     for box_idx in needed_indices:
         with measure("Crop Text Regions"):
             crop = get_rotate_crop_image(combined, boxes[box_idx])
         if crop.size == 0:
             continue
-        with profiler.measure_roi("Recognition Preprocess"):
-            rec_input = rec_preprocess(crop)
-        with profiler.measure_roi("Recognition Inference"):
-            rec_out = engine.run_rec(rec_input)
-        with profiler.measure_roi("Recognition Decode"):
-            text, conf = ctc_greedy_decode(rec_out, char_dict)
-        texts_by_box_idx[box_idx] = text
-        if text and conf >= min_confidence:
-            confident_indices.add(box_idx)
+        valid_box_indices.append(box_idx)
+        valid_crops.append(crop)
+
+    texts_by_box_idx = {}
+    confident_indices = set()
+    if valid_crops:
+        rec_results = recognize_batched(engine, char_dict, valid_crops, profiler)
+        for box_idx, (text, conf) in zip(valid_box_indices, rec_results):
+            texts_by_box_idx[box_idx] = text
+            if text and conf >= min_confidence:
+                confident_indices.add(box_idx)
 
     with measure("OCR Result Merge"):
         confident_pairs = [(l, v) for l, v in pairs if l in confident_indices and v in confident_indices]
@@ -218,7 +283,10 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
     char_dict = load_char_dict(args.char_dict)
-    engine = build_engine(args.engine, args.det_model, args.rec_model)
+    # rec_batch_size sadece --engine rknn-sim icin anlamli (RknnSimEngine onnx'ten
+    # yeniden build eder) - onnx/board zaten kendi dosyalarinin sabit batch'ini
+    # kullanir. Ikisinin de REC_BATCH_SIZE ile AYNI olmasi sart (bkz. modul docstring'i).
+    engine = build_engine(args.engine, args.det_model, args.rec_model, rec_batch_size=REC_BATCH_SIZE)
     active_channels = dict(ACTIVE_CHANNELS_DEFAULT)
 
     # --profile verilmemisse per-frame rapor hic basilmaz (print_every_n_frames

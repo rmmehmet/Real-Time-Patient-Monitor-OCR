@@ -12,8 +12,8 @@ HSV/ROI-Merge/profiling katmanında.
 
 | Dosya | Ne işe yarar |
 |---|---|
-| `det.rknn` | Detection modeli (Multilingual PP-OCRv3, FP16, sabit 960×960 giriş) |
-| `rec.rknn` | Recognition modeli (Latin PP-OCRv3, FP16, sabit 48×320 giriş) |
+| `det.rknn` | Detection modeli (`en_PP-OCRv3_det_infer` - PC'nin `lang="en"` ile kullandığı AYNI checkpoint, PaddleOCR'da "en" için v4 detection modeli yayınlanmadığı için v3, FP16, sabit 1×3×960×960 giriş) |
+| `rec.rknn` | Recognition modeli (`en_PP-OCRv4_rec_infer` - PC ile AYNI checkpoint, FP16, sabit **8**×3×48×320 giriş — `model_conversion/` scriptlerinin `--rec-batch 8`'i ile export edildi, bkz. aşağıdaki not) |
 | `latin_dict.txt` | Recognition karakter sözlüğü (CTC decode için gerekli) |
 | `pp_ocr_pre_post.py` | Preprocessing/postprocessing fonksiyonları (export sırasında kullanılanla BİREBİR aynı olmalı — değiştirme) |
 | `hsv_mask.py` | HSV renk maskeleme (ana projenin `color_masks.py`'siyle aynı eşikler: green/yellow/white/red) |
@@ -62,7 +62,15 @@ toplamı olarak raporlanmak zorundaydı.
 `--profile` verilmese bile `Vitals: {...}` satırı her karede yazdırılır - profiling'den
 bağımsız.
 
-## Kartta çalıştırmadan önce kurulması gerekenler
+## Önemli: rec.rknn artık sabit batch=8 ile export ediliyor
+
+`../model_conversion/paddle_to_onnx.py` ve `../model_conversion/onnx_to_rknn.py` artık
+`--rec-batch` parametresi alıyor (varsayılan 8) - `rec.rknn`'in giriş şekli artık
+`8×3×48×320` (önceden `1×3×48×320`'ydi). **Bu, bu klasördeki `infer_hsv_onnx_video.py` +
+`engines.py`'nin recognition adımını da güncellemeyi gerektirir** - şu an bu dosyalar
+her ROI'yi TEK TEK (`1×3×48×320`) recognition'a veriyor, yeni modelle bu shape
+uyuşmazlığından RKNN hata verir. Yeni `rec.rknn`'i karta atmadan önce runtime tarafını
+da batch=8'e göre güncellemem gerekiyor - henüz yapılmadı.
 
 ```bash
 pip install opencv-python numpy   # ekran yoksa: opencv-python-headless

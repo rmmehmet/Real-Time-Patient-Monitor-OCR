@@ -13,16 +13,30 @@ Why 2 steps?:
     is subsequently fixed via a separate `paddle2onnx.optimize` step 
     (this step is mandatory because RKNN does not support dynamic shapes).
 
+PC ile birebir karsilastirilabilir sonuc icin PC'nin gercekte kullandigi (PaddleOCR'in
+lang="en" icin kendi indirdigi) modeller kullanilmali - Multilingual/Latin DEGIL:
+    Detection:   en_PP-OCRv3_det_infer   (PaddleOCR'da "en" icin v4 detection modeli
+                 hic yayinlanmadi, PP-OCRv4 tablosunda bile "en" hala v3'e isaret eder)
+    Recognition: en_PP-OCRv4_rec_infer   (PaddleOCR'in "en" icin yayinladigi en guncel
+                 recognition modeli)
+
 Usage:
     python paddle_to_onnx.py \
-        --det-model-dir ./Multilingual_PP-OCRv4_det_infer \
-        --rec-model-dir ./latin_PP-OCRv4_rec_infer \
+        --det-model-dir ./en_PP-OCRv3_det_infer \
+        --rec-model-dir ./en_PP-OCRv4_rec_infer \
         --det-onnx-out ./onnx_out/det.onnx \
-        --rec-onnx-out ./onnx_out/rec.onnx
+        --rec-onnx-out ./onnx_out/rec.onnx \
+        --rec-batch 8
 
 Default input dimensions (SAME as models running on the card):
     Detection:   1x3x960x960
-    Recognition: 1x3x48x320
+    Recognition: Nx3x48x320  (N = --rec-batch, varsayilan 8)
+
+Not: Detection batch HER ZAMAN 1 - video kare kare islenir, ayni anda birden fazla
+kare det modeline verilmez. Recognition batch >1 anlamlidir cunku bir karede birden
+fazla ROI (kirpma) TEK bir inference cagrisinda toplu islenebilir (bkz. rk3576_deploy/
+infer_hsv_onnx_video.py'nin recognition asamasi - bu script'in urettigi rec.onnx/rec.rknn
+ile AYNI batch boyutunu kullanacak sekilde guncellenmesi gerekir).
 """
 import argparse
 import subprocess
@@ -31,23 +45,25 @@ from pathlib import Path
 
 DET_INPUT_SHAPE = (960, 960)   # (H, W)
 REC_INPUT_SHAPE = (48, 320)    # (H, W)
+REC_BATCH_DEFAULT = 8
 
 
-def export_to_onnx(model_dir: str, save_file: str, input_shape: tuple) -> None:
-    """Exports with a dynamic shape using 
+def export_to_onnx(model_dir: str, save_file: str, input_shape: tuple, batch: int = 1) -> None:
+    """Exports with a dynamic shape using
     paddle2onnx, then fixes the input shape using paddle2onnx.optimize.
 
     Args:
         model_dir: inference.pdmodel + inference.pdiparams folder.
         save_file: path to the output .onnx file.
         input_shape: (H, W) - the fixed input tensor dimensions.
+        batch: sabitlenecek batch boyutu (det icin hep 1, rec icin --rec-batch).
 
     Raises:
         RuntimeError: if the export or optimization steps fail.
     """
     Path(save_file).parent.mkdir(parents=True, exist_ok=True)
     h, w = input_shape
-    shape_str = "{'x':[1,3,%d,%d]}" % (h, w)
+    shape_str = "{'x':[%d,3,%d,%d]}" % (batch, h, w)
 
     export_cmd = [
         "paddle2onnx",
@@ -78,7 +94,7 @@ def export_to_onnx(model_dir: str, save_file: str, input_shape: tuple) -> None:
         print(result.stderr)
         raise RuntimeError(f"paddle2onnx.optimize failed (returncode={result.returncode})")
 
-    print(f"-> {save_file} written (const input: 1x3x{h}x{w})")
+    print(f"-> {save_file} written (const input: {batch}x3x{h}x{w})")
 
 
 def main() -> None:
@@ -89,13 +105,18 @@ def main() -> None:
     parser.add_argument("--rec-onnx-out", default="./onnx_out/rec.onnx")
     parser.add_argument("--det-input-shape", nargs=2, type=int, default=list(DET_INPUT_SHAPE), metavar=("H", "W"))
     parser.add_argument("--rec-input-shape", nargs=2, type=int, default=list(REC_INPUT_SHAPE), metavar=("H", "W"))
+    parser.add_argument(
+        "--rec-batch", type=int, default=REC_BATCH_DEFAULT,
+        help=f"Recognition modelinin sabit batch boyutu (varsayilan: {REC_BATCH_DEFAULT}). "
+             f"Detection HER ZAMAN batch=1 ile export edilir.",
+    )
     args = parser.parse_args()
 
     print("=== Detection: Paddle -> ONNX ===")
-    export_to_onnx(args.det_model_dir, args.det_onnx_out, tuple(args.det_input_shape))
+    export_to_onnx(args.det_model_dir, args.det_onnx_out, tuple(args.det_input_shape), batch=1)
 
     print("\n=== Recognition: Paddle -> ONNX ===")
-    export_to_onnx(args.rec_model_dir, args.rec_onnx_out, tuple(args.rec_input_shape))
+    export_to_onnx(args.rec_model_dir, args.rec_onnx_out, tuple(args.rec_input_shape), batch=args.rec_batch)
 
 
 if __name__ == "__main__":

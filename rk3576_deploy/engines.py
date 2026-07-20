@@ -18,6 +18,11 @@ import numpy as np
 
 from pp_ocr_pre_post import DET_INPUT_SHAPE, REC_INPUT_SHAPE
 
+# ../model_conversion/paddle_to_onnx.py + onnx_to_rknn.py'nin --rec-batch
+# varsayilaniYLA (8) BIREBIR ayni olmali - rec.onnx/rec.rknn artik bu sabit
+# batch boyutuyla export ediliyor (dinamik batch YOK).
+REC_BATCH_SIZE_DEFAULT = 8
+
 
 class OnnxEngine:
     def __init__(self, det_path: str, rec_path: str):
@@ -49,7 +54,7 @@ class RknnSimEngine:
     .rknn ile sayisal olarak ayni model.
     """
 
-    def __init__(self, det_onnx: str, rec_onnx: str):
+    def __init__(self, det_onnx: str, rec_onnx: str, rec_batch_size: int = REC_BATCH_SIZE_DEFAULT):
         from rknn.api import RKNN
 
         det_h, det_w = DET_INPUT_SHAPE
@@ -64,9 +69,13 @@ class RknnSimEngine:
         if self.det.init_runtime() != 0:
             raise RuntimeError("det init_runtime basarisiz")
 
+        # rec_batch_size, rec.onnx'in gercekten export edildigi sabit batch
+        # boyutuyla (--rec-batch, bkz. model_conversion/paddle_to_onnx.py)
+        # BIREBIR ayni olmali - RKNN dinamik batch desteklemedigi icin farkli
+        # bir deger verilirse load_onnx burada shape uyusmazligindan patlar.
         self.rec = RKNN(verbose=False)
         self.rec.config(target_platform="rk3576", mean_values=None, std_values=None)
-        if self.rec.load_onnx(model=rec_onnx, input_size_list=[[1, 3, rec_h, rec_w]]) != 0:
+        if self.rec.load_onnx(model=rec_onnx, input_size_list=[[rec_batch_size, 3, rec_h, rec_w]]) != 0:
             raise RuntimeError(f"rec load_onnx basarisiz: {rec_onnx}")
         if self.rec.build(do_quantization=False) != 0:
             raise RuntimeError("rec build basarisiz")
@@ -124,12 +133,19 @@ class BoardEngine:
         self.rec.release()
 
 
-def build_engine(engine_name: str, det_model: str, rec_model: str):
-    """--engine secimine gore uygun motor sinifini olusturur (bkz. main script)."""
+def build_engine(engine_name: str, det_model: str, rec_model: str, rec_batch_size: int = REC_BATCH_SIZE_DEFAULT):
+    """--engine secimine gore uygun motor sinifini olusturur (bkz. main script).
+
+    rec_batch_size: sadece RknnSimEngine icin anlamli (bkz. o sinifin notu) -
+    OnnxEngine/BoardEngine zaten kendi dosyalarinin (rec.onnx/rec.rknn) icine
+    gomulu sabit batch boyutunu kullanir, run_rec()'e verilen tensorun ilk
+    ekseni o dosyanin export edildigi boyutla eslesmek ZORUNDA (bkz.
+    infer_hsv_onnx_video.py'nin REC_BATCH_SIZE sabiti).
+    """
     if engine_name == "onnx":
         return OnnxEngine(det_model, rec_model)
     if engine_name == "rknn-sim":
-        return RknnSimEngine(det_model, rec_model)
+        return RknnSimEngine(det_model, rec_model, rec_batch_size=rec_batch_size)
     if engine_name == "board":
         return BoardEngine(det_model, rec_model)
     raise ValueError(f"Bilinmeyen engine: {engine_name!r}")

@@ -39,7 +39,7 @@ import cv2
 
 from compare_utils import compare_frame, load_ground_truth, summarize
 from engines import build_engine
-from infer_hsv_onnx_video import ACTIVE_CHANNELS_DEFAULT, MIN_CONFIDENCE_DEFAULT, load_char_dict, process_frame
+from infer_hsv_onnx_video import ACTIVE_CHANNELS_DEFAULT, MIN_CONFIDENCE_DEFAULT, REC_BATCH_SIZE, load_char_dict, process_frame
 from profiler import FrameProfiler
 
 
@@ -61,7 +61,7 @@ def main() -> None:
     args = parse_args()
     ground_truth = load_ground_truth(args.ground_truth)
     char_dict = load_char_dict(args.char_dict)
-    engine = build_engine(args.engine, args.det_model, args.rec_model)
+    engine = build_engine(args.engine, args.det_model, args.rec_model, rec_batch_size=REC_BATCH_SIZE)
 
     # per-frame raporu basmayan sessiz bir profiler - benchmark_pc.py ile
     # tutarli olsun diye burada da profiling'in kendisi degil, sadece

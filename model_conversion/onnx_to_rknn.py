@@ -18,17 +18,21 @@ the RK3576 board itself (the board uses rknn-toolkit-lite2/rknnlite).
 Usage:
     python onnx_to_rknn.py \
         --det-onnx ./onnx_out/det.onnx --rec-onnx ./onnx_out/rec.onnx \
-        --det-rknn-out ./rknn_out/det.rknn --rec-rknn-out ./rknn_out/rec.rknn
+        --det-rknn-out ./rknn_out/det.rknn --rec-rknn-out ./rknn_out/rec.rknn \
+        --rec-batch 8
 
 Default input dimensions (SAME as models running on the card):
     Detection:   1x3x960x960
-    Recognition: 1x3x48x320
+    Recognition: Nx3x48x320  (N = --rec-batch, varsayilan 8 - rec.onnx'in paddle_to_onnx.py
+                 tarafindan AYNI --rec-batch degeriyle export edilmis olmasi sart, aksi
+                 halde load_onnx burada shape uyusmazligindan basarisiz olur)
 """
 import argparse
 from pathlib import Path
 
 DET_INPUT_SHAPE = (960, 960)   # (H, W)
 REC_INPUT_SHAPE = (48, 320)    # (H, W)
+REC_BATCH_DEFAULT = 8
 
 
 def convert_to_rknn(onnx_path: str, save_path: str, input_size_list: list) -> None:
@@ -68,6 +72,11 @@ def main() -> None:
     parser.add_argument("--rec-rknn-out", default="./rknn_out/rec.rknn")
     parser.add_argument("--det-input-shape", nargs=2, type=int, default=list(DET_INPUT_SHAPE), metavar=("H", "W"))
     parser.add_argument("--rec-input-shape", nargs=2, type=int, default=list(REC_INPUT_SHAPE), metavar=("H", "W"))
+    parser.add_argument(
+        "--rec-batch", type=int, default=REC_BATCH_DEFAULT,
+        help=f"rec.onnx'in export edildigi batch boyutuyla AYNI olmali (varsayilan: "
+             f"{REC_BATCH_DEFAULT}). Detection HER ZAMAN batch=1.",
+    )
     args = parser.parse_args()
 
     det_h, det_w = args.det_input_shape
@@ -77,7 +86,7 @@ def main() -> None:
     convert_to_rknn(args.det_onnx, args.det_rknn_out, [1, 3, det_h, det_w])
 
     print("\n=== Recognition: ONNX -> RKNN ===")
-    convert_to_rknn(args.rec_onnx, args.rec_rknn_out, [1, 3, rec_h, rec_w])
+    convert_to_rknn(args.rec_onnx, args.rec_rknn_out, [args.rec_batch, 3, rec_h, rec_w])
 
 
 if __name__ == "__main__":
