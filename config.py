@@ -39,26 +39,25 @@ class OCRConfig:
 CHANNEL_DRAW_COLOR: Dict[str, Tuple[int, int, int]] = {
     "green": (0, 255, 0),
     "yellow": (0, 255, 255),
-    "red": (0, 0, 255),
     "white": (255, 255, 255),
-    "gray": (128, 128, 128),
+    "red": (0, 0, 255),
     "unknown": (180, 180, 180),
 }
 
 ACTIVE_CHANNELS_DEFAULT: Dict[str, bool] = {
     "green": True,
     "yellow": True,
-    "red": True,
     "white": True,
-    "gray": True,
+    "red": True,
 }
 
 # Key mappings for toggling color channels (only meaningful when GUI is enabled and display is on).
+# Same add/remove toggle behavior as before (main.py just flips active_channels[channel]) -
+# keys 1-4 cover green/yellow/white/red.
 
 KEY_TO_CHANNEL = {
     ord("1"): "green",
     ord("2"): "yellow",
-    ord("3"): "red",
-    ord("4"): "white",
-    ord("5"): "gray",
+    ord("3"): "white",
+    ord("4"): "red",
 }

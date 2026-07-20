@@ -11,7 +11,7 @@ Usage on RK3576 (RKNN backend, headless / no display):
         --char-dict models/ppocr_keys_v1.txt --save output.mp4
 
 Keyboard controls (only meaningful when display=True):
-    1-4   -> toggle color channels (green/yellow/red/white)
+    1-4   -> toggle color channels (green/yellow/white/red)
     space -> pause/resume
     q     -> quit
 """

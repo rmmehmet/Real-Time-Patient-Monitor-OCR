@@ -22,18 +22,23 @@ import numpy as np
 
 # Built once at import time instead of once per frame per channel (previously:
 # 5 channels x 2 np.array() allocations = 10 fresh allocations every single frame).
-GREEN_LOW = np.array([50, 25, 25])
+# Sampled from real footage with hsv-find.py (pixel HSV +/- H:10 S:60 V:60
+# tolerance) - green/yellow don't sit near the H=0/179 wrap boundary, so a
+# single inRange range covers each. White and red do sit near that boundary
+# (white: true pixel H=0 clamped, tolerance window goes negative; red: H=3,
+# same wrap), so each needs the two-range OR hsv-find.py itself recommends.
+GREEN_LOW = np.array([50, 195, 155])
 GREEN_HIGH = np.array([70, 255, 255])
-YELLOW_LOW = np.array([25, 80, 80])
-YELLOW_HIGH = np.array([40, 255, 255])
-RED_LOW1 = np.array([0, 70, 50])
-RED_HIGH1 = np.array([10, 255, 255])
-RED_LOW2 = np.array([170, 70, 50])
-RED_HIGH2 = np.array([180, 255, 255])
-WHITE_LOW = np.array([0, 0, 168])
-WHITE_HIGH = np.array([172, 111, 255])
-GRAY_LOW = np.array([0, 0, 115])
-GRAY_HIGH = np.array([180, 25, 135])
+YELLOW_LOW = np.array([18, 195, 195])
+YELLOW_HIGH = np.array([38, 255, 255])
+WHITE_LOW1 = np.array([0, 0, 194])
+WHITE_HIGH1 = np.array([10, 60, 255])
+WHITE_LOW2 = np.array([170, 0, 194])
+WHITE_HIGH2 = np.array([179, 60, 255])
+RED_LOW1 = np.array([0, 129, 195])
+RED_HIGH1 = np.array([13, 249, 255])
+RED_LOW2 = np.array([173, 129, 195])
+RED_HIGH2 = np.array([179, 249, 255])
 
 
 def hsv_conversion(image: np.ndarray) -> np.ndarray:
@@ -58,24 +63,22 @@ def get_yellow_mask(hsv_frame: np.ndarray) -> np.ndarray:
     return cv2.inRange(hsv_frame, YELLOW_LOW, YELLOW_HIGH)
 
 
-def get_red_mask(hsv_frame: np.ndarray) -> np.ndarray:
-    """Single-channel binary mask (0/255) for the red color channel (wraps
-    around hue 0, so it's the OR of two ranges)."""
-    mask1 = cv2.inRange(hsv_frame, RED_LOW1, RED_HIGH1)
-    mask2 = cv2.inRange(hsv_frame, RED_LOW2, RED_HIGH2)
+def get_white_mask(hsv_frame: np.ndarray) -> np.ndarray:
+    """Single-channel binary mask (0/255) for the white color channel (wraps
+    around hue 0, so it's the OR of two ranges - see module docstring)."""
+    mask1 = cv2.inRange(hsv_frame, WHITE_LOW1, WHITE_HIGH1)
+    mask2 = cv2.inRange(hsv_frame, WHITE_LOW2, WHITE_HIGH2)
     # dst=mask1 reuses mask1's buffer for the result instead of allocating a new
     # array - mask1 is a throwaway intermediate, never used after this line.
     return cv2.bitwise_or(mask1, mask2, dst=mask1)
 
 
-def get_white_mask(hsv_frame: np.ndarray) -> np.ndarray:
-    """Single-channel binary mask (0/255) for the white color channel."""
-    return cv2.inRange(hsv_frame, WHITE_LOW, WHITE_HIGH)
-
-
-def get_gray_mask(hsv_frame: np.ndarray) -> np.ndarray:
-    """Single-channel binary mask (0/255) for the gray color channel."""
-    return cv2.inRange(hsv_frame, GRAY_LOW, GRAY_HIGH)
+def get_red_mask(hsv_frame: np.ndarray) -> np.ndarray:
+    """Single-channel binary mask (0/255) for the red color channel (wraps
+    around hue 0, so it's the OR of two ranges)."""
+    mask1 = cv2.inRange(hsv_frame, RED_LOW1, RED_HIGH1)
+    mask2 = cv2.inRange(hsv_frame, RED_LOW2, RED_HIGH2)
+    return cv2.bitwise_or(mask1, mask2, dst=mask1)
 
 
 # Channel mask builders mapping. To add a new color channel, define a new mask function and add it here.
@@ -86,9 +89,8 @@ def get_gray_mask(hsv_frame: np.ndarray) -> np.ndarray:
 MASK_BUILDERS = {
     "green": get_green_mask,
     "yellow": get_yellow_mask,
-    "red": get_red_mask,
     "white": get_white_mask,
-    "gray": get_gray_mask,
+    "red": get_red_mask,
 }
 
 def build_all_masks(frame: np.ndarray, active_channels: Dict[str, bool]) -> Dict[str, np.ndarray]:
@@ -97,7 +99,7 @@ def build_all_masks(frame: np.ndarray, active_channels: Dict[str, bool]) -> Dict
 
     Args:
         frame: Original BGR frame.
-        active_channels: {"green": bool, "yellow": bool, "red": bool, "white": bool, "gray": bool}
+        active_channels: {"green": bool, "yellow": bool, "white": bool, "red": bool}
 
     Returns:
         A dictionary of active channel masks: {"green": mask, "yellow": mask, ...}.
@@ -156,7 +158,7 @@ def classify_channel(masks: Dict[str, np.ndarray], cx: int, cy: int) -> str:
         cx, cy: Coordinates of the detected box's center.
 
     Returns:
-        Channel name ("green", "yellow", "red", "white", "gray") or "unknown" if not found in any active mask.
+        Channel name ("green", "yellow", "white", "red") or "unknown" if not found in any active mask.
     """
     if not masks:
         return "unknown"
