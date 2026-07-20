@@ -25,20 +25,17 @@ mantigiyla BIREBIR ayni):
        tanınmadan elenir.
     4) Her secilen kutuyu AYNI birlesik goruntuden kirp (orijinal frame'den
        DEGIL - ana proje de boyle yapiyor).
-    5) Her kirpmayi rec modeline ver, CTC decode ile metni cikar.
-    6) Guven skoru --min-confidence altindaysa kutuyu (ve varsa ciftini)
+    5) Her ROI icin AYRI AYRI recognition preprocess + inference + CTC decode
+       calistir (ana projedeki gibi tek tek, batch yok).
+    7) Guven skoru --min-confidence altindaysa kutuyu (ve varsa ciftini)
        ele - dalga formu gibi sahte tespitler zaten dusuk guvenle
        isaretleniyor.
-    7) Eslesen ciftlerden {label: value} sozlugunu olustur, her karede yazdir.
-    8) Kutu+metni orijinal frame uzerine ciz, goster/kaydet.
+    8) Eslesen ciftlerden {label: value} sozlugunu olustur, her karede yazdir.
+    9) Kutu+metni orijinal frame uzerine ciz, goster/kaydet.
 
-Pre/post-processing fonksiyonlari bu klasordeki pp_ocr_pre_post.py'den AYNEN
-kullanilir (export/build sirasinda kullanilan sabitlerle - DET_INPUT_SHAPE,
-REC_INPUT_SHAPE, DB_* esikleri - birebir tutarli olmasi icin; bu dosyayi
-degistirmeden calistir, aksi halde export/inference preprocessing'i birbirinden
-sapar - bkz. model_conversion/docs/08_accuracy_pitfalls_checklist.md).
-engines.py de degistirilmedi - bu dosyadaki degisiklikler sadece HSV/ROI
-Merge/profiling katmaninda, model calistirma/pre-post-processing katmaninda degil.
+Pre/post-processing fonksiyonlarinin SAYISAL mantigi (DET_INPUT_SHAPE,
+REC_INPUT_SHAPE, DB_* esikleri, mean/std, letterbox oranlari) bu klasordeki
+pp_ocr_pre_post.py'den export/build sirasinda kullanilanla BIREBIR ayni.
 
 KULLANIM (ONNX ile, Windows'ta da calisir - onnxruntime taşınabilir):
     python infer_hsv_onnx_video.py \
@@ -109,13 +106,18 @@ BLANK_LINE_AFTER = (
 
 
 def process_frame(frame, engine, char_dict, active_channels, min_confidence, profiler):
-    """Tek bir kareyi isler: HSV maske -> det -> ROI Merge -> (crop + rec) x
-    secilen kutu -> annotate. ../pipeline.py + ../ocr_backend/paddle_backend.py
+    """Tek bir kareyi isler: HSV maske -> det -> ROI Merge -> (crop + batched rec) x
+    secilen kutular -> annotate. ../pipeline.py + ../ocr_backend/paddle_backend.py
     ile ayni asama sirasi ve ayni FrameProfiler stage isimleri kullanilir.
 
     Returns:
-        (output, vitals): kutu/metin cizilmis orijinal-boyutlu BGR goruntu,
-        ve {label_text: value_text} sozlugu (bkz. roi_merge.py).
+        (output, vitals, recognized_texts):
+          - output: kutu/metin cizilmis orijinal-boyutlu BGR goruntu.
+          - vitals: {label_text: value_text} sozlugu (bkz. roi_merge.py) -
+            SADECE basariyla eslesmis label+value ciftleri.
+          - recognized_texts: o karede recognition'in ciktigi TUM metinlerin
+            duz listesi (eslesmis olsun olmasin) - orn. benchmark_board.py'nin
+            NBP gibi eslesmemis/passthrough degerleri de olcebilmesi icin.
     """
     measure = profiler.measure
 
@@ -136,13 +138,13 @@ def process_frame(frame, engine, char_dict, active_channels, min_confidence, pro
 
     output = frame.copy()
     if not boxes:
-        return output, {}
+        return output, {}, []
 
     with measure("ROI Merge"):
         pairs, passthrough = prepare_ocr_rois(boxes, combined)
 
     if not pairs and not passthrough:
-        return output, {}
+        return output, {}, []
 
     # Sadece eslesen ciftlerin + passthrough kutularinin indeksleri - geri
     # kalan her sey (eslesmeyen alarm limitleri, dusuk-doluluklu dalga formu
@@ -152,24 +154,16 @@ def process_frame(frame, engine, char_dict, active_channels, min_confidence, pro
     texts_by_box_idx = {}
     confident_indices = set()
     for box_idx in needed_indices:
-        box = boxes[box_idx]
         with measure("Crop Text Regions"):
-            crop = get_rotate_crop_image(combined, box)
+            crop = get_rotate_crop_image(combined, boxes[box_idx])
         if crop.size == 0:
             continue
-
-        # Bu script her kirpmayi TEK TEK isliyor (PaddleOCR'in aksine batch
-        # yapmiyor), bu yuzden Recognition Preprocess/Inference/Decode'un
-        # UCU DE burada gercekten ROI-basina - ana projede (paddle_backend.py)
-        # Inference/Decode batch toplami olarak raporlanmak zorundaydi, ama
-        # burada gercek per-ROI degerler.
         with profiler.measure_roi("Recognition Preprocess"):
             rec_input = rec_preprocess(crop)
         with profiler.measure_roi("Recognition Inference"):
             rec_out = engine.run_rec(rec_input)
         with profiler.measure_roi("Recognition Decode"):
             text, conf = ctc_greedy_decode(rec_out, char_dict)
-
         texts_by_box_idx[box_idx] = text
         if text and conf >= min_confidence:
             confident_indices.add(box_idx)
@@ -190,7 +184,7 @@ def process_frame(frame, engine, char_dict, active_channels, min_confidence, pro
                 cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 255), 1, cv2.LINE_AA,
             )
 
-    return output, vitals
+    return output, vitals, list(texts_by_box_idx.values())
 
 
 def load_char_dict(path: str) -> list:
@@ -266,7 +260,7 @@ def main() -> None:
                 # her dongude ayni frame'i yeniden isleyip profiler._current'i
                 # end_frame() hic cagrilmadan biriktirmemek icin (ana projedeki
                 # main.py'nin ayni "if not paused" korumasi).
-                output, vitals = process_frame(
+                output, vitals, _recognized_texts = process_frame(
                     frame, engine, char_dict, active_channels, args.min_confidence, profiler,
                 )
                 with profiler.measure("Visualization"):

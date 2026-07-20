@@ -1,0 +1,122 @@
+# -*- coding: utf-8 -*-
+"""
+benchmark_board.py
+===================
+../benchmark/benchmark_pc.py'nin RK3576/RKNN (ya da WSL rknn-sim/ONNX)
+karsiligi - infer_hsv_onnx_video.py'nin process_frame()'ini ground_truth.csv'ye
+karsi calistirip alan-basina ve genel dogruluk raporu uretir.
+
+ground_truth.csv NASIL OLUSTURULDU: bkz. ../benchmark/README.md - media/MH
+Vitals.mp4'te her 10 saniyede bir kare, gercek ekran goruntusu GORSEL olarak
+(OCR'a guvenilmeden) okunarak elle dogrulanmis degerler.
+
+Bu dosya, ../benchmark/benchmark_pc.py ile AYNI compare_utils.py mantigini
+kullanir (bu klasordeki kopya - rk3576_deploy'un "tek basina calisabilmeli"
+kuralina uyar) - boylece PC ve kart sonuclari BIREBIR AYNI metrikle
+karsilastirilabilir.
+
+KULLANIM (ONNX ile, PC/WSL'de de calisir):
+    python benchmark_board.py --engine onnx \
+        --det-model ./onnx_out/det.onnx --rec-model ./onnx_out/rec.onnx \
+        --char-dict ./latin_dict.txt
+
+KULLANIM (GERCEK RK3576 KARTINDA):
+    python3 benchmark_board.py --engine board \
+        --det-model ./det.rknn --rec-model ./rec.rknn \
+        --char-dict ./latin_dict.txt
+
+--video verilmezse bu klasordeki "MH Vitals.mp4" kullanilir (ground_truth.csv
+ile ayni video - kartta da mevcut, bkz. README.md).
+"""
+import argparse
+import csv
+import os
+import warnings
+
+warnings.filterwarnings("ignore")
+
+import cv2
+
+from compare_utils import compare_frame, load_ground_truth, summarize
+from engines import build_engine
+from infer_hsv_onnx_video import ACTIVE_CHANNELS_DEFAULT, MIN_CONFIDENCE_DEFAULT, load_char_dict, process_frame
+from profiler import FrameProfiler
+
+
+def parse_args() -> argparse.Namespace:
+    here = os.path.dirname(os.path.abspath(__file__))
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--video", default=os.path.join(here, "MH Vitals.mp4"))
+    parser.add_argument("--ground-truth", default=os.path.join(here, "ground_truth.csv"))
+    parser.add_argument("--engine", choices=["onnx", "rknn-sim", "board"], default="onnx")
+    parser.add_argument("--det-model", required=True)
+    parser.add_argument("--rec-model", required=True)
+    parser.add_argument("--char-dict", required=True)
+    parser.add_argument("--min-confidence", type=float, default=MIN_CONFIDENCE_DEFAULT)
+    parser.add_argument("--output", default=None, help="Detayli kare-kare karsilastirma CSV'si (opsiyonel)")
+    return parser.parse_args()
+
+
+def main() -> None:
+    args = parse_args()
+    ground_truth = load_ground_truth(args.ground_truth)
+    char_dict = load_char_dict(args.char_dict)
+    engine = build_engine(args.engine, args.det_model, args.rec_model)
+
+    # per-frame raporu basmayan sessiz bir profiler - benchmark_pc.py ile
+    # tutarli olsun diye burada da profiling'in kendisi degil, sadece
+    # process_frame()'in calisip calismadigi onemli.
+    profiler = FrameProfiler(print_every_n_frames=10 ** 9)
+
+    cap = cv2.VideoCapture(args.video)
+    if not cap.isOpened():
+        raise RuntimeError(f"Video acilamadi: {args.video}")
+    fps = cap.get(cv2.CAP_PROP_FPS)
+
+    active_channels = dict(ACTIVE_CHANNELS_DEFAULT)
+
+    all_results = {}
+    detail_rows = []
+    try:
+        for t in sorted(ground_truth.keys()):
+            frame_idx = int(round(t * fps))
+            cap.set(cv2.CAP_PROP_POS_FRAMES, frame_idx)
+            ok, frame = cap.read()
+            if not ok:
+                print(f"t={t}s: kare okunamadi (video sonu?), atlaniyor.")
+                continue
+
+            _output, vitals, recognized_texts = process_frame(
+                frame, engine, char_dict, active_channels, args.min_confidence, profiler,
+            )
+
+            frame_result = compare_frame(vitals, recognized_texts, ground_truth[t])
+            all_results[t] = frame_result
+
+            for field, outcome in frame_result.items():
+                detail_rows.append({
+                    "time_s": t, "field": field,
+                    "expected": outcome["expected"], "predicted": outcome["predicted"],
+                    "match": outcome["match"],
+                })
+
+            print(f"t={t:>4}s | " + " | ".join(
+                f"{field}: {outcome['predicted']!r} ({'OK' if outcome['match'] else 'MISS'}, beklenen={outcome['expected']!r})"
+                for field, outcome in frame_result.items()
+            ))
+    finally:
+        cap.release()
+        engine.close()
+
+    summarize(all_results)
+
+    if args.output:
+        with open(args.output, "w", newline="", encoding="utf-8") as f:
+            writer = csv.DictWriter(f, fieldnames=["time_s", "field", "expected", "predicted", "match"])
+            writer.writeheader()
+            writer.writerows(detail_rows)
+        print(f"\nDetayli sonuclar yazildi: {args.output}")
+
+
+if __name__ == "__main__":
+    main()

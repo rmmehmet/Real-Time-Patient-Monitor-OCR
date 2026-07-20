@@ -21,6 +21,10 @@ HSV/ROI-Merge/profiling katmanında.
 | `profiler.py` | Ana projedeki `profiler.py` ile birebir aynı (`FrameProfiler`) - değişiklik yok |
 | `engines.py` | Motor sınıfları — `OnnxEngine` / `RknnSimEngine` / `BoardEngine` (`build_engine()` ile seçilir) |
 | `infer_hsv_onnx_video.py` | Giriş noktası — CLI + video döngüsü, yukarıdaki modülleri birleştirir |
+| `MH Vitals.mp4` | Ana projedeki sample video'nun bir kopyası - `ground_truth.csv` bu videoya göre hazırlandı |
+| `ground_truth.csv` | `../benchmark/ground_truth.csv` ile birebir aynı - bkz. `../benchmark/README.md`'deki metodoloji |
+| `compare_utils.py` | `../benchmark/compare_utils.py` ile birebir aynı (kopya, bu klasörün "tek başına çalışabilmeli" kuralına uyar) |
+| `benchmark_board.py` | `../benchmark/benchmark_pc.py`'nin RKNN/ONNX karşılığı - `infer_hsv_onnx_video.py`'yi ground truth'a karşı çalıştırıp aynı formatta doğruluk raporu üretir (bkz. `../benchmark/README.md`) |
 
 ## HSV renk maskeleme + ROI Merge (label/value)
 
@@ -96,6 +100,6 @@ doğru okundu). Kartta tekrar denerken bu güncel dosyayı kullan.
 
 - **`--engine board` seçilmeli** — `onnx` ve `rknn-sim` modları sadece WSL/PC tarafında simülasyon için, kartta çalışmaz (rknn-toolkit2 yok, sadece rknn-toolkit-lite2/`rknnlite` var).
 - Modeller **quantize edilmemiş (FP16)** — INT8 kalibrasyonu yapılmadı, bu yüzden ek bir kalibrasyon seti/dataset.txt gerekmiyor.
-- `pp_ocr_pre_post.py`'yi değiştirmeden bırak — preprocessing (BGR, letterbox 960×960, mean/std) export sırasında kullanılanla birebir aynı olmak zorunda, aksi halde sonuçlar bozulur.
+- `pp_ocr_pre_post.py`'nin preprocessing SAYILARI (letterbox 960×960, mean/std, resize oranları) export sırasında kullanılanla birebir aynı kalmalı.
 - HSV renk eşikleri (green/yellow/white/red) script içinde ana projenin `color_masks.py` ile aynı sabit değerler — monitörün gerçek renkleri farklıysa `../hsv-find.py` ile yeniden ayarlanabilir.
 - `roi_merge.py`'deki `DEFAULT_VALUE_AREA_RATIO`/`DEFAULT_MAX_MATCH_DISTANCE`/`DEFAULT_MIN_FILL_RATIO` da HSV eşikleri gibi sezgisel varsayılanlar — farklı bir monitör yerleşiminde eşleşmeler yanlış görünüyorsa yeniden ayarlanması gerekebilir (bkz. ana projedeki `roi_merge.py`'nin aynı notu).
