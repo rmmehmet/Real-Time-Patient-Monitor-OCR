@@ -308,23 +308,28 @@ def prepare_ocr_rois(
         (pairs, passthrough) where:
           - pairs: a flat list of (label_box_index, value_box_index) -
             positions into the original `boxes` sequence.
-          - passthrough: box indices from any color group where
-            classify_value_label_rois() found NO value candidate at all -
-            i.e. nothing in that group looked confidently bigger than
-            everything else. This happens when the detector already fused a
-            label and its value into ONE box itself (confirmed on real
-            footage: NIBP readings like "Sys.122/80" are detected as a single
-            box, so there's no second box to pair with) - in that case there
-            is no meaningful label/value split to make, so every box in that
-            group is still worth recognizing on its own rather than being
-            silently dropped. A color group that DID find a split only sends
-            its matched pairs onward; its unmatched leftovers (e.g. an alarm
-            limit with no plausible value partner) are intentionally still
-            dropped - passthrough only rescues groups with no split at all.
+          - passthrough: box indices that never made it into a matched pair -
+            either their whole cluster found no confident value/label split
+            at all (e.g. the detector fused a label and its value into ONE
+            box itself - confirmed on real footage: NIBP readings like
+            "Sys.122/80" are detected as a single box, so there's no second
+            box to pair with), or their cluster DID find a split but this
+            particular box didn't end up in any pair (an unmatched label, or
+            a value with no label close enough). Either way it's still real,
+            confidently-colored text - worth recognizing on its own rather
+            than silently dropped. Confirmed on real footage: a single
+            spuriously-split tiny fragment box (e.g. the detector
+            occasionally carving a trailing word like "min" off a longer
+            string into its own box) is enough to skew classify_value_label_
+            rois' one-shot, whole-cluster area-jump split for that frame only
+            - which used to silently drop every other value in the cluster
+            (e.g. the actual "Sys.122/80"/"(94)" NIBP reading) on any frame
+            where that stray fragment happened to appear, flickering them in
+            and out of the output despite the real reading never changing.
 
     Only boxes appearing in `pairs` or `passthrough` are worth cropping and
-    recognizing; everything else was either the wrong color, or an unmatched
-    label/value in a group that otherwise found a confident split.
+    recognizing; everything else was the wrong color (or too thin a fill
+    ratio to be real text - see group_rois_by_color).
     """
     pairs: List[Tuple[int, int]] = []
     passthrough: List[int] = []
@@ -334,8 +339,10 @@ def prepare_ocr_rois(
             if not values:
                 passthrough.extend(r.index for r in cluster_rois)
                 continue
-            for label, value in match_labels_with_values(labels, values, max_match_distance):
-                pairs.append((label.index, value.index))
+            matched = match_labels_with_values(labels, values, max_match_distance)
+            pairs.extend((label.index, value.index) for label, value in matched)
+            matched_indices = {label.index for label, _ in matched} | {value.index for _, value in matched}
+            passthrough.extend(r.index for r in cluster_rois if r.index not in matched_indices)
     return pairs, passthrough
 
 

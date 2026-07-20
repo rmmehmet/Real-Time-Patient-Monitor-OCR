@@ -45,9 +45,18 @@ RED_HIGH2 = np.array([179, 249, 255])
 # transition pixels especially - e.g. a small subscript digit) flip in/out of
 # the mask with the tiniest per-frame video/compression noise. That flips
 # detected-box presence/size frame to frame even when the on-screen text is
-# static. A small close (fills 1px gaps this noise punches into a stroke)
-# then open (drops 1px stray specks the same noise adds outside a stroke)
-# stabilizes the mask's shape across frames without softening real edges.
+# static. A small close (dilate then erode - fills the 1px gaps this noise
+# punches into a stroke) stabilizes the mask's shape across frames without
+# ever shrinking a stroke below its original size.
+#
+# Deliberately close-only, no matching open: an open (erode then dilate) was
+# tried here too, to drop stray specks the same noise adds outside a stroke -
+# but erosion needs a full kernel's worth of foreground to survive, which a
+# thin small-font stroke (confirmed on real footage: this monitor's "HR"
+# label, a couple pixels wide) doesn't have. It got eaten to a barely-there
+# fragment, breaking recognition ("HR" -> unreadable noise) even though
+# thicker glyphs nearby were unaffected. Close alone still fixes the
+# gap-punching noise (the actual flicker cause) without that risk.
 _MASK_STABILIZE_KERNEL = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
 
 
@@ -159,11 +168,10 @@ def build_combined_mask(frame: np.ndarray, masks: Dict[str, np.ndarray]) -> np.n
     for mask in mask_iter:
         cv2.bitwise_or(combined_mask, mask, dst=combined_mask)
 
-    # See _MASK_STABILIZE_KERNEL above: close then open, in place (dst=combined_mask -
+    # See _MASK_STABILIZE_KERNEL above: close only, in place (dst=combined_mask -
     # combined_mask is a throwaway intermediate at this point, nothing after this
     # reads the pre-morphology version).
     cv2.morphologyEx(combined_mask, cv2.MORPH_CLOSE, _MASK_STABILIZE_KERNEL, dst=combined_mask)
-    cv2.morphologyEx(combined_mask, cv2.MORPH_OPEN, _MASK_STABILIZE_KERNEL, dst=combined_mask)
 
     return cv2.bitwise_and(frame, frame, mask=combined_mask)
 
