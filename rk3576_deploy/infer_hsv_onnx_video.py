@@ -2,35 +2,43 @@
 """
 infer_hsv_onnx_video.py
 =========================
-Ana projedeki (real-time-ocr) HSV renk maskeleme yaklasimini, bu klasorde
-donusturulmus PaddleOCR modelleriyle (varsayilan: det.onnx + rec.onnx;
-RKNN simulator icin --engine rknn-sim; RK3576 KARTI icin --engine board)
-birlestiren giris scripti. HSV mantigi hsv_mask.py'de, motor siniflari
-engines.py'de - bu dosya sadece CLI + video donguyu yonetir.
+Ana projedeki (real-time-ocr) HSV renk maskeleme + ROI Merge (label/value
+eslestirme) + detaylı profiling mantigini, bu klasorde donusturulmus PaddleOCR
+modelleriyle (varsayilan: det.onnx + rec.onnx; RKNN simulator icin
+--engine rknn-sim; RK3576 KARTI icin --engine board) birlestiren giris
+scripti. HSV mantigi hsv_mask.py'de, label/value eslestirme roi_merge.py'de,
+profiling profiler.py'de, motor siniflari engines.py'de - bu dosya sadece
+CLI + video donguyu yonetir.
 
-Akis (ana projenin pipeline.py + color_masks.py mantigiyla BIREBIR ayni):
-    1) Frame'den 5 renk kanali (green/yellow/red/white/gray) icin HSV maskesi
+Akis (ana projenin pipeline.py + color_masks.py + roi_merge.py + profiler.py
+mantigiyla BIREBIR ayni):
+    1) Frame'den 4 renk kanali (green/yellow/white/red) icin HSV maskesi
        cikar, hepsini TEK bir goruntude birlestir (bitwise_or) - boylece
        detection SADECE BIR KEZ calisir (ana projenin ana optimizasyonu,
        bkz. hsv_mask.py / ../color_masks.py::build_combined_mask).
     2) Bu birlesik (renkli metin disi her sey siyah) goruntuyu det modeline ver.
-    3) Cikan her kutuyu AYNI birlesik goruntuden kirp (orijinal frame'den DEGIL -
-       ana proje de boyle yapiyor: sadece renkli metin taniniyor, arka plandaki
-       tesadufen benzer metin yok sayiliyor).
-    4) Her kirpmayi rec modeline ver, CTC decode ile metni cikar.
-    5) Guven skoru --min-confidence altindaysa kutuyu at - dalga formu
-       (EKG/Pleth/CO2 egrisi) gibi HSV maskesine yakalanip yanlislikla
-       "metin" sanilan kutular recognizer tarafindan zaten dusuk guvenle
-       isaretleniyor (gercek metinlerin hicbiri bu kadar dusuk cikmiyor),
-       bu yuzden statik ROI'ye ya da monitore ozel bir geometriye gerek
-       kalmadan, tum monitor markalarinda gecerli tek bir esikle elenebiliyor.
-    6) Kutu+metni orijinal frame uzerine ciz, goster/kaydet.
+    3) ROI Merge: detector'in bulduğu kutulari renk+alan+en-yakin-komsu
+       mantigiyla label+value ciftlerine indirger (bkz. roi_merge.py) -
+       recognition'a SADECE eslesen ciftler (+ detector'in zaten TEK kutuda
+       birlestirdigi, eslesecek ikinci kutusu olmayan "passthrough" kutular)
+       gonderilir, geri kalan (alarm limitleri, gurultu, vs.) hic
+       tanınmadan elenir.
+    4) Her secilen kutuyu AYNI birlesik goruntuden kirp (orijinal frame'den
+       DEGIL - ana proje de boyle yapiyor).
+    5) Her kirpmayi rec modeline ver, CTC decode ile metni cikar.
+    6) Guven skoru --min-confidence altindaysa kutuyu (ve varsa ciftini)
+       ele - dalga formu gibi sahte tespitler zaten dusuk guvenle
+       isaretleniyor.
+    7) Eslesen ciftlerden {label: value} sozlugunu olustur, her karede yazdir.
+    8) Kutu+metni orijinal frame uzerine ciz, goster/kaydet.
 
 Pre/post-processing fonksiyonlari bu klasordeki pp_ocr_pre_post.py'den AYNEN
 kullanilir (export/build sirasinda kullanilan sabitlerle - DET_INPUT_SHAPE,
 REC_INPUT_SHAPE, DB_* esikleri - birebir tutarli olmasi icin; bu dosyayi
 degistirmeden calistir, aksi halde export/inference preprocessing'i birbirinden
 sapar - bkz. model_conversion/docs/08_accuracy_pitfalls_checklist.md).
+engines.py de degistirilmedi - bu dosyadaki degisiklikler sadece HSV/ROI
+Merge/profiling katmaninda, model calistirma/pre-post-processing katmaninda degil.
 
 KULLANIM (ONNX ile, Windows'ta da calisir - onnxruntime taşınabilir):
     python infer_hsv_onnx_video.py \
@@ -57,7 +65,13 @@ KULLANIM (GERCEK RK3576 KARTI uzerinde - rknn-toolkit-lite2/rknnlite kurulu orta
     opencv-python-headless tercih edilebilir.)
 
 Tuslar (--no-display verilmediginde): q=cikis, space=duraklat/devam,
-    1-5=renk kanali ac/kapa (green/yellow/red/white/gray)
+    1-4=renk kanali ac/kapa (green/yellow/white/red)
+
+--profile verilirse, ana projedeki main.py ile ayni detayda per-frame rapor
+(her asama + Recognition'in her ROI icin ayri suresi) ve cikista performans
+ozeti yazdirilir. --profile verilmese bile her karede "Vitals: {...}" satiri
+yazdirilir (bu, profiling'e bagli degil - ana projedeki main.py'nin davranisiyla
+ayni).
 """
 import argparse
 import time
@@ -67,82 +81,116 @@ import numpy as np
 
 from engines import build_engine
 from hsv_mask import build_combined_mask
+from profiler import FrameProfiler
+from roi_merge import build_label_value_output, prepare_ocr_rois
 from pp_ocr_pre_post import (
     det_preprocess, det_postprocess,
     rec_preprocess, ctc_greedy_decode,
     get_rotate_crop_image,
 )
 
-ACTIVE_CHANNELS_DEFAULT = {"green": True, "yellow": True, "red": True, "white": True, "gray": True}
-KEY_TO_CHANNEL = {ord("1"): "green", ord("2"): "yellow", ord("3"): "red", ord("4"): "white", ord("5"): "gray"}
+ACTIVE_CHANNELS_DEFAULT = {"green": True, "yellow": True, "white": True, "red": True}
+KEY_TO_CHANNEL = {ord("1"): "green", ord("2"): "yellow", ord("3"): "white", ord("4"): "red"}
 
 # Gercek monitor goruntusunde olculdu: dalga formu (EKG/Pleth/CO2 egrisi)
 # kaynakli sahte kutular recognizer'dan hep dusuk guven aliyor (0.11-0.50),
 # gercek metinlerin en dusugu bile bu esigin uzerinde kaliyor (bkz. sohbet
 # gecmisindeki gercek olcum: '29' 0.627, '1mV' 0.673 - en yakin gercekler).
+# ROI Merge zaten waveform-seklindeki (dusuk doluluk oranli) kutulari eliyor
+# (bkz. roi_merge.DEFAULT_MIN_FILL_RATIO), bu esik ikinci bir guvenlik agi.
 MIN_CONFIDENCE_DEFAULT = 0.6
 
+# Sadece raporu gruplarken bosluk birakmak icin (kozmetik - olcumu etkilemez),
+# ana projedeki main.py'nin ayni listesiyle tutarli.
+BLANK_LINE_AFTER = (
+    "Frame Capture", "HSV Color Mask + Combine", "Detection Postprocess",
+    "Crop Text Regions", "Recognition Decode", "OCR Result Merge",
+)
 
-def process_frame(frame, engine, char_dict, active_channels, min_confidence=MIN_CONFIDENCE_DEFAULT, timings=None):
-    """Tek bir kareyi isler: HSV maske -> det -> (crop + rec) x kutu -> annotate.
 
-    Args:
-        min_confidence: bu degerin altindaki guven skoruna sahip kutular
-            cizilmez (dalga formu gibi sahte tespitleri elemek icin).
-        timings: verilirse, her asamanin suresini (saniye) buraya ekler
-            (bkz. --profile) - hangi adimin fps'i yediginin olculmesi icin.
+def process_frame(frame, engine, char_dict, active_channels, min_confidence, profiler):
+    """Tek bir kareyi isler: HSV maske -> det -> ROI Merge -> (crop + rec) x
+    secilen kutu -> annotate. ../pipeline.py + ../ocr_backend/paddle_backend.py
+    ile ayni asama sirasi ve ayni FrameProfiler stage isimleri kullanilir.
 
     Returns:
-        Kutu/metin cizilmis, orijinal frame boyutunda BGR goruntu.
+        (output, vitals): kutu/metin cizilmis orijinal-boyutlu BGR goruntu,
+        ve {label_text: value_text} sozlugu (bkz. roi_merge.py).
     """
-    t0 = time.perf_counter()
-    combined = build_combined_mask(frame, active_channels)
+    measure = profiler.measure
 
-    t1 = time.perf_counter()
-    det_input, meta = det_preprocess(combined)
-    t2 = time.perf_counter()
-    det_out = engine.run_det(det_input)
-    t3 = time.perf_counter()
-    boxes = det_postprocess(det_out, meta)
-    t4 = time.perf_counter()
+    # hsv_mask.build_combined_mask tek fonksiyonda hem maske uretimini hem
+    # birlestirmeyi yapiyor (ana projede bunlar ayri fonksiyon oldugu icin
+    # orada "HSV Color Mask" ve "Mask Combine" ayri olculuyor) - burada TEK
+    # cagri oldugu icin ikisini ayni stage altinda tek kez olcuyoruz; ikisini
+    # ayri isimlerle sarmak ayni sureyi Frame Total'a iki kez eklerdi.
+    with measure("HSV Color Mask + Combine"):
+        combined = build_combined_mask(frame, active_channels)
+
+    with measure("Detection Preprocess"):
+        det_input, meta = det_preprocess(combined)
+    with measure("Detection Inference"):
+        det_out = engine.run_det(det_input)
+    with measure("Detection Postprocess"):
+        boxes = det_postprocess(det_out, meta)
 
     output = frame.copy()
-    rec_pre_total = rec_infer_total = rec_post_total = 0.0
-    for box in boxes:
-        crop = get_rotate_crop_image(combined, box)
+    if not boxes:
+        return output, {}
+
+    with measure("ROI Merge"):
+        pairs, passthrough = prepare_ocr_rois(boxes, combined)
+
+    if not pairs and not passthrough:
+        return output, {}
+
+    # Sadece eslesen ciftlerin + passthrough kutularinin indeksleri - geri
+    # kalan her sey (eslesmeyen alarm limitleri, dusuk-doluluklu dalga formu
+    # kutulari, vb.) recognition'a hic gitmeden burada elenir.
+    needed_indices = sorted({idx for pair in pairs for idx in pair} | set(passthrough))
+
+    texts_by_box_idx = {}
+    confident_indices = set()
+    for box_idx in needed_indices:
+        box = boxes[box_idx]
+        with measure("Crop Text Regions"):
+            crop = get_rotate_crop_image(combined, box)
         if crop.size == 0:
             continue
-        r0 = time.perf_counter()
-        rec_input = rec_preprocess(crop)
-        r1 = time.perf_counter()
-        rec_out = engine.run_rec(rec_input)
-        r2 = time.perf_counter()
-        text, conf = ctc_greedy_decode(rec_out, char_dict)
-        r3 = time.perf_counter()
-        rec_pre_total += r1 - r0
-        rec_infer_total += r2 - r1
-        rec_post_total += r3 - r2
-        if not text or conf < min_confidence:
-            continue
-        pts = box.astype(np.int32)
-        cv2.polylines(output, [pts], True, (0, 255, 0), 2)
-        cv2.putText(
-            output, f"{text} ({conf:.2f})", tuple(pts[0]),
-            cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 255), 1, cv2.LINE_AA,
-        )
-    t5 = time.perf_counter()
 
-    if timings is not None:
-        timings.setdefault("hsv_mask", []).append(t1 - t0)
-        timings.setdefault("det_pre", []).append(t2 - t1)
-        timings.setdefault("det_infer", []).append(t3 - t2)
-        timings.setdefault("det_post", []).append(t4 - t3)
-        timings.setdefault("rec_pre", []).append(rec_pre_total)
-        timings.setdefault("rec_infer", []).append(rec_infer_total)
-        timings.setdefault("rec_post", []).append(rec_post_total)
-        timings.setdefault("annotate", []).append(t5 - t4 - rec_pre_total - rec_infer_total - rec_post_total)
-        timings.setdefault("box_count", []).append(len(boxes))
-    return output
+        # Bu script her kirpmayi TEK TEK isliyor (PaddleOCR'in aksine batch
+        # yapmiyor), bu yuzden Recognition Preprocess/Inference/Decode'un
+        # UCU DE burada gercekten ROI-basina - ana projede (paddle_backend.py)
+        # Inference/Decode batch toplami olarak raporlanmak zorundaydi, ama
+        # burada gercek per-ROI degerler.
+        with profiler.measure_roi("Recognition Preprocess"):
+            rec_input = rec_preprocess(crop)
+        with profiler.measure_roi("Recognition Inference"):
+            rec_out = engine.run_rec(rec_input)
+        with profiler.measure_roi("Recognition Decode"):
+            text, conf = ctc_greedy_decode(rec_out, char_dict)
+
+        texts_by_box_idx[box_idx] = text
+        if text and conf >= min_confidence:
+            confident_indices.add(box_idx)
+
+    with measure("OCR Result Merge"):
+        confident_pairs = [(l, v) for l, v in pairs if l in confident_indices and v in confident_indices]
+        vitals = build_label_value_output(confident_pairs, texts_by_box_idx)
+
+    with measure("Visualization"):
+        for box_idx in needed_indices:
+            if box_idx not in confident_indices:
+                continue
+            pts = boxes[box_idx].astype(np.int32)
+            text = texts_by_box_idx[box_idx]
+            cv2.polylines(output, [pts], True, (0, 255, 0), 2)
+            cv2.putText(
+                output, text, tuple(pts[0]),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 255), 1, cv2.LINE_AA,
+            )
+
+    return output, vitals
 
 
 def load_char_dict(path: str) -> list:
@@ -161,14 +209,14 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--no-display", action="store_true", help="GUI penceresi acma (WSL/board headless icin)")
     parser.add_argument(
         "--min-confidence", type=float, default=MIN_CONFIDENCE_DEFAULT,
-        help=f"Bu guvenin altindaki kutular cizilmez (varsayilan: {MIN_CONFIDENCE_DEFAULT}) - "
-             "dalga formu gibi sahte tespitleri elemek icin",
+        help=f"Bu guvenin altindaki kutular cizilmez/vitals'a girmez (varsayilan: {MIN_CONFIDENCE_DEFAULT})",
     )
     parser.add_argument(
         "--profile", action="store_true",
-        help="Her 30 karede bir asama basina ortalama sure (ms) ve kutu sayisini yazdirir "
-             "(hsv_mask/det_pre/det_infer/det_post/rec_pre/rec_infer/rec_post/annotate) - "
-             "fps darboğazının hangi adimdan geldigini olcmek icin.",
+        help="Ana projedeki main.py ile ayni detayda per-frame profil raporu "
+             "(her asama + Recognition'in her ROI icin ayri suresi) ve "
+             "cikista performans ozeti yazdirir. Verilmese bile 'Vitals: {...}' "
+             "her karede yazdirilir - bu, profiling'den bagimsiz.",
     )
     return parser.parse_args()
 
@@ -178,6 +226,14 @@ def main() -> None:
     char_dict = load_char_dict(args.char_dict)
     engine = build_engine(args.engine, args.det_model, args.rec_model)
     active_channels = dict(ACTIVE_CHANNELS_DEFAULT)
+
+    # --profile verilmemisse per-frame rapor hic basilmaz (print_every_n_frames
+    # pratikte sonsuz), ama olcumler yine de biriktirilir - cikista
+    # print_summary() her zaman cagrilir (ana projedeki main.py gibi).
+    profiler = FrameProfiler(
+        print_every_n_frames=1 if args.profile else 10 ** 9,
+        blank_line_after=BLANK_LINE_AFTER,
+    )
 
     source = int(args.video) if args.video.isdigit() else args.video
     cap = cv2.VideoCapture(source)
@@ -194,42 +250,38 @@ def main() -> None:
     paused = False
     prev_time = time.time()
     frame = None
-    timings = {} if args.profile else None
-    frame_no = 0
+    output = None
 
     try:
         while True:
             if not paused:
-                ok, frame = cap.read()
+                with profiler.measure("Frame Capture"):
+                    ok, frame = cap.read()
                 if not ok:
                     print("Video bitti / kamera koptu.")
                     break
 
-            output = process_frame(
-                frame, engine, char_dict, active_channels, args.min_confidence, timings=timings,
-            )
-
-            if args.profile:
-                frame_no += 1
-                if frame_no % 30 == 0:
-                    parts = []
-                    for key in ("hsv_mask", "det_pre", "det_infer", "det_post", "rec_pre", "rec_infer", "rec_post", "annotate"):
-                        vals = timings.get(key, [])
-                        avg_ms = (sum(vals) / len(vals)) * 1000 if vals else 0.0
-                        parts.append(f"{key}={avg_ms:.1f}ms")
-                    box_vals = timings.get("box_count", [])
-                    avg_boxes = sum(box_vals) / len(box_vals) if box_vals else 0.0
-                    print(f"[profile] frame {frame_no} | " + " ".join(parts) + f" | avg_boxes={avg_boxes:.1f}")
-                    timings.clear()
-
-            now = time.time()
-            fps = 1.0 / max(now - prev_time, 1e-6)
-            prev_time = now
-            status = "PAUSED" if paused else f"FPS: {fps:.1f}"
-            cv2.putText(output, status, (10, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 255), 2, cv2.LINE_AA)
-
-            if writer is not None:
-                writer.write(output)
+                # process_frame (ve dolayisiyla profiler.measure*/end_frame)
+                # SADECE yeni bir frame islenirken cagrilir - duraklatilmisken
+                # her dongude ayni frame'i yeniden isleyip profiler._current'i
+                # end_frame() hic cagrilmadan biriktirmemek icin (ana projedeki
+                # main.py'nin ayni "if not paused" korumasi).
+                output, vitals = process_frame(
+                    frame, engine, char_dict, active_channels, args.min_confidence, profiler,
+                )
+                with profiler.measure("Visualization"):
+                    now = time.time()
+                    fps = 1.0 / max(now - prev_time, 1e-6)
+                    prev_time = now
+                    cv2.putText(output, f"FPS: {fps:.1f}", (10, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 255), 2, cv2.LINE_AA)
+                with profiler.measure("Video Write"):
+                    if writer is not None:
+                        writer.write(output)
+                profiler.end_frame()
+                if vitals:
+                    print(f"Vitals: {vitals}")
+            else:
+                cv2.putText(output, "PAUSED", (10, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 255), 2, cv2.LINE_AA)
 
             if not args.no_display:
                 cv2.imshow(f"HSV + OCR ({args.engine})", output)
@@ -247,6 +299,7 @@ def main() -> None:
             writer.release()
         cv2.destroyAllWindows()
         engine.close()
+        profiler.print_summary()
 
 
 if __name__ == "__main__":

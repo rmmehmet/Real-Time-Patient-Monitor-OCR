@@ -3,6 +3,11 @@
 Bu klasör, RK3576 kartına atıp orada deneyeceğin her şeyi içeriyor. WSL'de dönüştürülen
 modeller ve gerçek monitör videosuyla test edilmiş HSV+OCR script'i burada.
 
+Ana projedeki (`../`) HSV renk maskeleme, ROI Merge (label/value eşleştirme) ve detaylı
+profiling mantığı bu klasöre de taşındı - model preprocessing/postprocessing'e
+(`pp_ocr_pre_post.py`) ve motor sınıflarına (`engines.py`) hiç dokunulmadan, sadece
+HSV/ROI-Merge/profiling katmanında.
+
 ## İçerik
 
 | Dosya | Ne işe yarar |
@@ -11,9 +16,47 @@ modeller ve gerçek monitör videosuyla test edilmiş HSV+OCR script'i burada.
 | `rec.rknn` | Recognition modeli (Latin PP-OCRv3, FP16, sabit 48×320 giriş) |
 | `latin_dict.txt` | Recognition karakter sözlüğü (CTC decode için gerekli) |
 | `pp_ocr_pre_post.py` | Preprocessing/postprocessing fonksiyonları (export sırasında kullanılanla BİREBİR aynı olmalı — değiştirme) |
-| `hsv_mask.py` | HSV renk maskeleme (ana projenin `color_masks.py`'siyle aynı eşikler) |
+| `hsv_mask.py` | HSV renk maskeleme (ana projenin `color_masks.py`'siyle aynı eşikler: green/yellow/white/red) |
+| `roi_merge.py` | Label/value eşleştirme (ana projenin `roi_merge.py`'siyle birebir aynı mantık) - detection'ın bulduğu ~50-60 kutuyu recognition'a gitmeden önce ~5-15'e indirger |
+| `profiler.py` | Ana projedeki `profiler.py` ile birebir aynı (`FrameProfiler`) - değişiklik yok |
 | `engines.py` | Motor sınıfları — `OnnxEngine` / `RknnSimEngine` / `BoardEngine` (`build_engine()` ile seçilir) |
-| `infer_hsv_onnx_video.py` | Giriş noktası — CLI + video döngüsü, yukarıdaki iki modülü birleştirir |
+| `infer_hsv_onnx_video.py` | Giriş noktası — CLI + video döngüsü, yukarıdaki modülleri birleştirir |
+
+## HSV renk maskeleme + ROI Merge (label/value)
+
+Ana projedeki (`../README.md`'de detaylı anlatılan) mantığın birebir aynısı:
+
+1. `hsv_mask.build_all_masks`/`build_combined_mask` — green/yellow/white/red kanalları
+   (gray kaldırıldı), white ve red hue-wrap nedeniyle iki aralığın OR'u.
+2. `roi_merge.group_rois_by_color` — her kutunun rengini, kutunun TÜM bölgesi üzerinden
+   çoğunluk oyuyla belirler; ayrıca doluluk oranı (`fill_ratio`) düşükse (dalga formu
+   çizgisi gibi ince/sahte kutular) kutuyu tamamen eler.
+3. `roi_merge.classify_value_label_rois` — bir renk grubunda kutuları alana göre sıralayıp
+   en büyük ORANSAL sıçramayı bulur; sıçramanın altı label, üstü value adayı.
+4. `roi_merge.match_labels_with_values` — her label'ı en yakın (Öklid mesafesi) value ile
+   eşleştirir, greedy + bire-bir.
+5. `roi_merge.prepare_ocr_rois` — yukarıdakileri birleştirir; bir renk grubunda HİÇ value
+   bulunamazsa (detector zaten label+value'yu TEK kutuda birleştirmişse, örn. NIBP'nin
+   "Sys.122/80"si) o grubun kutuları "passthrough" olarak tek tek tanınır (elenmez, sadece
+   {label: value} sözlüğüne giremezler).
+
+Sadece eşleşen çiftler + passthrough kutuları `rec_preprocess`/`run_rec`/`ctc_greedy_decode`'a
+gönderilir - geri kalan her şey (eşleşmeyen alarm limitleri, dalga formu gürültüsü) hiç
+tanınmadan elenir. Her karede `Vitals: {'HR': '78', 'SpO2': '99', ...}` satırı yazdırılır
+(`--profile` bayrağından bağımsız, her zaman).
+
+## Detaylı profiling
+
+`--profile` verilirse ana projedeki `main.py` ile birebir aynı detayda rapor yazdırılır:
+her aşama (`HSV Color Mask + Combine`, `Detection Preprocess/Inference/Postprocess`,
+`ROI Merge`, `Crop Text Regions`, `Recognition Preprocess/Inference/Decode`,
+`OCR Result Merge`, `Visualization`) + çıkışta özet tablo. Bu script kırpmaları TEK TEK
+işlediği için (PaddleOCR'ın aksine batch yapmıyor), `Recognition Inference`/`Decode`
+burada GERÇEKTEN ROI-başına — ana projede (PaddleOCR batch yaptığı için) bunlar batch
+toplamı olarak raporlanmak zorundaydı.
+
+`--profile` verilmese bile `Vitals: {...}` satırı her karede yazdırılır - profiling'den
+bağımsız.
 
 ## Kartta çalıştırmadan önce kurulması gerekenler
 
@@ -54,4 +97,5 @@ doğru okundu). Kartta tekrar denerken bu güncel dosyayı kullan.
 - **`--engine board` seçilmeli** — `onnx` ve `rknn-sim` modları sadece WSL/PC tarafında simülasyon için, kartta çalışmaz (rknn-toolkit2 yok, sadece rknn-toolkit-lite2/`rknnlite` var).
 - Modeller **quantize edilmemiş (FP16)** — INT8 kalibrasyonu yapılmadı, bu yüzden ek bir kalibrasyon seti/dataset.txt gerekmiyor.
 - `pp_ocr_pre_post.py`'yi değiştirmeden bırak — preprocessing (BGR, letterbox 960×960, mean/std) export sırasında kullanılanla birebir aynı olmak zorunda, aksi halde sonuçlar bozulur.
-- HSV renk eşikleri (green/yellow/red/white/gray) script içinde ana projenin `color_masks.py` ile aynı sabit değerler — monitörün gerçek renkleri farklıysa `model_conversion/find-hsv-mask.py` ile yeniden ayarlanabilir.
+- HSV renk eşikleri (green/yellow/white/red) script içinde ana projenin `color_masks.py` ile aynı sabit değerler — monitörün gerçek renkleri farklıysa `../hsv-find.py` ile yeniden ayarlanabilir.
+- `roi_merge.py`'deki `DEFAULT_VALUE_AREA_RATIO`/`DEFAULT_MAX_MATCH_DISTANCE`/`DEFAULT_MIN_FILL_RATIO` da HSV eşikleri gibi sezgisel varsayılanlar — farklı bir monitör yerleşiminde eşleşmeler yanlış görünüyorsa yeniden ayarlanması gerekebilir (bkz. ana projedeki `roi_merge.py`'nin aynı notu).
