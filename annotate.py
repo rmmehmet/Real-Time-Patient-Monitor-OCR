@@ -29,20 +29,13 @@ def annotate_frame(output: np.ndarray, results: List[OCRResult], masks: Dict[str
     """
     for bbox, text, confidence in results:
         points = np.array(bbox, dtype=np.int32)
-        # bbox is a quad (4 corner points, per OCRResult's documented format) in
-        # every case this project currently produces, so the center can be a
-        # plain integer sum/divide instead of np.mean() spinning up numpy's
-        # reduction machinery (dtype promotion to float64, ufunc dispatch) to
-        # average just 4 numbers - verified bit-for-bit identical to
-        # int(np.mean(...)) against 100k+ random boxes, including negative
-        # coordinates. Falls back to np.mean for any other point count, so a
-        # future backend that ever returns non-quad polygons still works.
-        if points.shape[0] == 4:
-            cx = int((int(points[0, 0]) + int(points[1, 0]) + int(points[2, 0]) + int(points[3, 0])) / 4)
-            cy = int((int(points[0, 1]) + int(points[1, 1]) + int(points[2, 1]) + int(points[3, 1])) / 4)
-        else:
-            cx, cy = int(np.mean(points[:, 0])), int(np.mean(points[:, 1]))
-        channel = classify_channel(masks, cx, cy)
+        # Classify by the box's whole bounding region (majority vote over all
+        # its pixels), not just its center point - a box's exact center often
+        # falls in a background gap between glyphs, which used to misclassify
+        # otherwise-clearly-colored boxes as "unknown" (gray).
+        x1, y1 = int(points[:, 0].min()), int(points[:, 1].min())
+        x2, y2 = int(points[:, 0].max()), int(points[:, 1].max())
+        channel = classify_channel(masks, x1, y1, x2, y2)
         color = CHANNEL_DRAW_COLOR.get(channel, CHANNEL_DRAW_COLOR["unknown"])
 
         cv2.polylines(output, [points], isClosed=True, color=color, thickness=2)

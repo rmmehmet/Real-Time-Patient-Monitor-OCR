@@ -150,31 +150,44 @@ def build_combined_mask(frame: np.ndarray, masks: Dict[str, np.ndarray]) -> np.n
         cv2.bitwise_or(combined_mask, mask, dst=combined_mask)
     return cv2.bitwise_and(frame, frame, mask=combined_mask)
 
-def classify_channel(masks: Dict[str, np.ndarray], cx: int, cy: int) -> str:
-    """Classifies the color channel of a detected text box based on its center pixel.
+def classify_channel(masks: Dict[str, np.ndarray], x1: int, y1: int, x2: int, y2: int) -> str:
+    """Classifies a detected box's color channel by majority vote over its
+    whole bounding region, not just its center pixel.
+
+    A box's exact center pixel frequently lands in a background gap - between
+    two letters, or between a label and its value - which isn't part of any
+    color mask, so single-pixel sampling would occasionally misclassify a
+    clearly green/yellow/white/red box as "unknown" (drawn in the gray
+    fallback color) purely because its midpoint happened to fall on a gap.
+    Counting matching pixels over the whole box instead is robust to that,
+    since only a fully blank/background box would have zero matches everywhere.
 
     Args:
         masks: Output of build_all_masks.
-        cx, cy: Coordinates of the detected box's center.
+        x1, y1, x2, y2: Bounding box of the detected box (inclusive).
 
     Returns:
-        Channel name ("green", "yellow", "white", "red") or "unknown" if not found in any active mask.
+        Whichever active channel has the most matching pixels inside the box -
+        ("green", "yellow", "white", "red") - or "unknown" if none of them have
+        any pixel in the box at all.
     """
     if not masks:
         return "unknown"
 
-    # All masks share the frame's shape, so the bounds check only needs to run
-    # once per box instead of once per channel per box (previously re-derived
-    # and re-checked inside the loop for every single channel).
+    # All masks share the frame's shape.
     h, w = next(iter(masks.values())).shape[:2]
-    if not (0 <= cy < h and 0 <= cx < w):
+    x1c = max(0, min(int(x1), w - 1))
+    y1c = max(0, min(int(y1), h - 1))
+    x2c = max(0, min(int(x2), w - 1))
+    y2c = max(0, min(int(y2), h - 1))
+    if x2c < x1c or y2c < y1c:
         return "unknown"
 
+    best_name = "unknown"
+    best_count = 0
     for name, mask in masks.items():
-        # Masks are single-channel now, so `mask[cy, cx]` is already a plain
-        # scalar - a direct truthiness check is equivalent to the old `.any()`
-        # (which only ever had one value to check anyway) without going
-        # through numpy's reduction machinery for it.
-        if mask[cy, cx]:
-            return name
-    return "unknown"
+        count = int(np.count_nonzero(mask[y1c:y2c + 1, x1c:x2c + 1]))
+        if count > best_count:
+            best_count = count
+            best_name = name
+    return best_name
