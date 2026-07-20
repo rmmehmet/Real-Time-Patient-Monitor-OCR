@@ -37,6 +37,13 @@ _ALL_CHANNELS_ACTIVE = {"green": True, "yellow": True, "white": True, "red": Tru
 DEFAULT_VALUE_AREA_RATIO = 3.0        # value/label ayrimini kabul etmek icin gereken min. alan sicramasi orani
 DEFAULT_MAX_MATCH_DISTANCE = None     # label<->value merkez mesafesi icin opsiyonel ust sinir (piksel); None = sinirsiz
 DEFAULT_MIN_FILL_RATIO = 0.08         # dalga formu (ince cizgi) sahte kutularini elemek icin min. doluluk orani
+DEFAULT_CLUSTER_DISTANCE = 220.0      # kural 0 (bolunmeden ONCE): ayni renkteki iki kutu, merkezleri bu mesafenin
+                                       # (piksel, capture cozunurlugu) altindaysa ayni alan kumesine dahil edilir -
+                                       # bkz. classify_value_label_rois'in guncellenmis docstring'i: TEK bir renk
+                                       # ayni anda birbiriyle alakasiz birden fazla alani (Tperi etiketi + etCO2
+                                       # etiket/deger + awRR etiket/deger + CO2 dalga formu eksen sayilari, hepsi
+                                       # beyaz) kapsayabiliyor - kumeleme yapilmadan tek bir global alan-sicramasi
+                                       # bu alanlardan bazilarini yanlislikla birbirine karistirip sessizce dusurebiliyor.
 
 
 class RoiBox(NamedTuple):
@@ -83,6 +90,54 @@ def group_rois_by_color(
             continue
         groups.setdefault(color, []).append(roi)
     return groups
+
+
+def _cluster_by_proximity(rois: Sequence[RoiBox], max_distance: float) -> List[List[RoiBox]]:
+    """Kural 0 (alan-bazli bolunmeden ONCE calisir): bir renk grubunu, merkez-
+    merkez mesafesi `max_distance` icinde olan kutulari birbirine baglayarak
+    (gecisli - A, B'ye yakinsa ve B, C'ye yakinsa, A ile C uzak olsa bile
+    ucu de ayni kumeye girer) konumsal olarak ayri kumelere boler.
+
+    Neden once bu gerekli: tek bir renk ayni anda birden fazla alakasiz alani
+    kapsayabilir (orn. beyaz: `Tperi` etiketi, `etCO2` etiket+deger, `awRR`
+    etiket+deger, `imCO2`, CO2 dalga formunun eksen sayilari, footer buton
+    yazilari - hepsi ayni anda). Gercek goruntude dogrulandi:
+    classify_value_label_rois()'in TEK bir grup-genelinde alan sicramasi
+    secmesi, renkte birden fazla bagimsiz alan oldugunda sicramayi hemen
+    hemen her yere koyabiliyor (orn. tek bir kucuk kutuyu "tek label" olarak
+    izole edip diger TUM alanlarin etiket VE degerini "value" kefesine
+    yigarak, yanlis tarafta kalan her alani sessizce dusuruyor). Once
+    konumsal kumeleme yapmak, classify_value_label_rois()'in siniri sadece
+    TEK bir alanin kendi yerel kutu kumesinde bulmasini saglar - orada
+    label/value alan farki gercekten temiz.
+    """
+    if not rois:
+        return []
+
+    n = len(rois)
+    parent = list(range(n))
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    def union(i: int, j: int) -> None:
+        ri, rj = find(i), find(j)
+        if ri != rj:
+            parent[ri] = rj
+
+    for i in range(n):
+        for j in range(i + 1, n):
+            distance = math.hypot(rois[i].center_x - rois[j].center_x, rois[i].center_y - rois[j].center_y)
+            if distance <= max_distance:
+                union(i, j)
+
+    clusters: Dict[int, List[RoiBox]] = {}
+    for i, roi in enumerate(rois):
+        clusters.setdefault(find(i), []).append(roi)
+    return list(clusters.values())
 
 
 def classify_value_label_rois(
@@ -158,9 +213,11 @@ def prepare_ocr_rois(
     value_area_ratio: float = DEFAULT_VALUE_AREA_RATIO,
     max_match_distance: Optional[float] = DEFAULT_MAX_MATCH_DISTANCE,
     min_fill_ratio: float = DEFAULT_MIN_FILL_RATIO,
+    cluster_distance: float = DEFAULT_CLUSTER_DISTANCE,
 ) -> Tuple[List[Tuple[int, int]], List[int]]:
-    """Giris noktasi: group_rois_by_color -> classify_value_label_rois ->
-    match_labels_with_values, her renk grubu icin.
+    """Giris noktasi: group_rois_by_color -> _cluster_by_proximity ->
+    classify_value_label_rois -> match_labels_with_values, her renk grubu,
+    her konumsal kume icin.
 
     Returns:
         (pairs, passthrough):
@@ -176,12 +233,13 @@ def prepare_ocr_rois(
     pairs: List[Tuple[int, int]] = []
     passthrough: List[int] = []
     for color_rois in group_rois_by_color(boxes, image, min_fill_ratio).values():
-        values, labels = classify_value_label_rois(color_rois, value_area_ratio)
-        if not values:
-            passthrough.extend(r.index for r in color_rois)
-            continue
-        for label, value in match_labels_with_values(labels, values, max_match_distance):
-            pairs.append((label.index, value.index))
+        for cluster_rois in _cluster_by_proximity(color_rois, cluster_distance):
+            values, labels = classify_value_label_rois(cluster_rois, value_area_ratio)
+            if not values:
+                passthrough.extend(r.index for r in cluster_rois)
+                continue
+            for label, value in match_labels_with_values(labels, values, max_match_distance):
+                pairs.append((label.index, value.index))
     return pairs, passthrough
 
 

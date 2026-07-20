@@ -55,6 +55,10 @@ DEFAULT_MIN_FILL_RATIO = 0.08         # rule 1: minimum (matching color pixels /
                                        # rejects graph-line false positives (measured on real footage: an ECG trace
                                        # detected as "text" filled only ~3% of its bounding box; every real label/
                                        # value box filled 18-39%)
+DEFAULT_CLUSTER_DISTANCE = 220.0      # rule 0 (pre-split): max center-to-center distance (pixels, at capture
+                                       # resolution) for two same-color boxes to be considered part of the same
+                                       # on-screen field cluster - see classify_value_label_rois' docstring for why
+                                       # this has to happen BEFORE the area-based split, not instead of it.
 
 
 class RoiBox(NamedTuple):
@@ -134,11 +138,64 @@ def group_rois_by_color(
     return groups
 
 
+def _cluster_by_proximity(rois: Sequence[RoiBox], max_distance: float) -> List[List[RoiBox]]:
+    """Rule 0 (runs BEFORE the area-based split): splits one color group into
+    spatially-separate clusters, connecting any two boxes whose center-to-
+    center distance is within `max_distance` (transitively - if A is close to
+    B and B is close to C, all three end up in one cluster even if A and C
+    themselves are far apart).
+
+    Why this has to happen first: a single color can cover several unrelated
+    on-screen fields at once (e.g. white covers `Tperi`'s label, `etCO2`'s
+    label+value, `awRR`'s label+value, `imCO2`, the CO2 waveform's axis
+    numbers, and footer button captions, all simultaneously). Confirmed on
+    real footage: classify_value_label_rois()'s single group-wide area split
+    picks ONE proportional jump for the *entire* color group - when that
+    color has several independent fields, the biggest jump can land almost
+    anywhere (e.g. isolating one tiny stray box as "the only label" and
+    lumping every other field's label AND value together as "values"),
+    silently dropping every field caught on the wrong side. Splitting by
+    proximity first means classify_value_label_rois() only ever has to find
+    the boundary within ONE field's own local cluster of boxes, where the
+    label(s)/value(s) size gap is actually clean.
+    """
+    if not rois:
+        return []
+
+    n = len(rois)
+    parent = list(range(n))
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    def union(i: int, j: int) -> None:
+        ri, rj = find(i), find(j)
+        if ri != rj:
+            parent[ri] = rj
+
+    for i in range(n):
+        for j in range(i + 1, n):
+            distance = math.hypot(rois[i].center_x - rois[j].center_x, rois[i].center_y - rois[j].center_y)
+            if distance <= max_distance:
+                union(i, j)
+
+    clusters: Dict[int, List[RoiBox]] = {}
+    for i, roi in enumerate(rois):
+        clusters.setdefault(find(i), []).append(roi)
+    return list(clusters.values())
+
+
 def classify_value_label_rois(
     rois: Sequence[RoiBox], value_area_ratio: float = DEFAULT_VALUE_AREA_RATIO
 ) -> Tuple[List[RoiBox], List[RoiBox]]:
     """Rule 2: splits ONE color group's boxes into (value_candidates,
-    label_candidates) by area.
+    label_candidates) by area. Expected to be called per spatial cluster
+    (see _cluster_by_proximity) rather than on a whole color group directly -
+    see that function's docstring for why mixing unrelated fields' boxes into
+    one area-sorted list breaks this split.
 
     A single fixed ratio against the group's median area doesn't work: a
     color group mixes tiny footer buttons, several mid-sized text labels, and
@@ -233,17 +290,19 @@ def prepare_ocr_rois(
     image: np.ndarray,
     value_area_ratio: float = DEFAULT_VALUE_AREA_RATIO,
     max_match_distance: Optional[float] = DEFAULT_MAX_MATCH_DISTANCE,
+    cluster_distance: float = DEFAULT_CLUSTER_DISTANCE,
 ) -> Tuple[List[Tuple[int, int]], List[int]]:
-    """Entry point: group_rois_by_color -> classify_value_label_rois ->
-    match_labels_with_values, per color group.
+    """Entry point: group_rois_by_color -> _cluster_by_proximity ->
+    classify_value_label_rois -> match_labels_with_values, per color group,
+    per spatial cluster within that color group.
 
     Args:
         boxes: detector output, one (4, 2) quad per detected box (the same
             format PaddleOCR's TextDetector returns).
         image: the color-combined BGR frame detection ran on (used only to
             classify each box's color - not modified).
-        value_area_ratio / max_match_distance: see the module-level DEFAULT_*
-            constants above.
+        value_area_ratio / max_match_distance / cluster_distance: see the
+            module-level DEFAULT_* constants above.
 
     Returns:
         (pairs, passthrough) where:
@@ -270,12 +329,13 @@ def prepare_ocr_rois(
     pairs: List[Tuple[int, int]] = []
     passthrough: List[int] = []
     for color_rois in group_rois_by_color(boxes, image).values():
-        values, labels = classify_value_label_rois(color_rois, value_area_ratio)
-        if not values:
-            passthrough.extend(r.index for r in color_rois)
-            continue
-        for label, value in match_labels_with_values(labels, values, max_match_distance):
-            pairs.append((label.index, value.index))
+        for cluster_rois in _cluster_by_proximity(color_rois, cluster_distance):
+            values, labels = classify_value_label_rois(cluster_rois, value_area_ratio)
+            if not values:
+                passthrough.extend(r.index for r in cluster_rois)
+                continue
+            for label, value in match_labels_with_values(labels, values, max_match_distance):
+                pairs.append((label.index, value.index))
     return pairs, passthrough
 
 
