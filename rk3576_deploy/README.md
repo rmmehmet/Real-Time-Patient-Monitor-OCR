@@ -22,9 +22,9 @@ HSV/ROI-Merge/profiling katmanında.
 | `engines.py` | Motor sınıfları — `OnnxEngine` / `RknnSimEngine` / `BoardEngine` (`build_engine()` ile seçilir) |
 | `infer_hsv_onnx_video.py` | Giriş noktası — CLI + video döngüsü, yukarıdaki modülleri birleştirir |
 | `MH Vitals.mp4` | Ana projedeki sample video'nun bir kopyası - `ground_truth.csv` bu videoya göre hazırlandı |
-| `ground_truth.csv` | `../benchmark/ground_truth.csv` ile birebir aynı - bkz. `../benchmark/README.md`'deki metodoloji |
-| `compare_utils.py` | `../benchmark/compare_utils.py` ile birebir aynı (kopya, bu klasörün "tek başına çalışabilmeli" kuralına uyar) |
-| `benchmark_board.py` | `../benchmark/benchmark_pc.py`'nin RKNN/ONNX karşılığı - `infer_hsv_onnx_video.py`'yi ground truth'a karşı çalıştırıp aynı formatta doğruluk raporu üretir (bkz. `../benchmark/README.md`) |
+| `ground_truth.csv` | Bu klasörün kendi, eski/ayrı ground truth'u - 10 saniyede bir örnekleme, `HR/SpO2/etCO2/imCO2/awRR/Tperi/NBP_sys/NBP_dia/NBP_map` kolonlari. `../benchmark/`'daki PC tarafı artık farklı bir metodolojiye (saniyede bir, görsel olarak elle doğrulanmış `ground_truth_manual.csv`, 7 alan: `NBP/Pulse/awRR/etCO2/SpO2/HR/Tperi`) geçti - bu dosya artık PC tarafındaki hiçbir dosyayla birebir aynı değil, sadece bu klasörün kendi bağımsız kopyası |
+| `compare_utils.py` | Bu klasörün kendi, eski karşılaştırma mantığı - `../benchmark/`'da artık kullanılmıyor (PC tarafı `value_metrics.py`/`label_metrics.py`'ye geçti), burada sadece bu klasörün "tek başına çalışabilmeli" kuralına uyması için duruyor |
+| `benchmark_board.py` | `infer_hsv_onnx_video.py`'yi yukarıdaki `ground_truth.csv`'ye karşı çalıştırıp `compare_utils.py` ile doğruluk raporu üretir - PC tarafının artık kullanmadığı eski metodoloji, kart tarafında hâlâ bu şekilde çalışıyor |
 
 ## HSV renk maskeleme + ROI Merge (label/value)
 
@@ -56,6 +56,13 @@ Sadece eşleşen çiftler + passthrough kutuları `rec_preprocess`/`run_rec`/`ct
 gönderilir - geri kalan her şey (eşleşmeyen alarm limitleri, dalga formu gürültüsü) hiç
 tanınmadan elenir. Her karede `Vitals: {'HR': '78', 'SpO2': '99', ...}` satırı yazdırılır
 (`--profile` bayrağından bağımsız, her zaman).
+
+**Henüz senkron değil:** ana projedeki `roi_merge.py`'ye sonradan eklenen düzeltmeler
+(`EXCLUDED_REGIONS` statik dışlama bölgeleri, kutuyu kendi renginin piksellerine göre sıkılaştıran
+`_tight_bbox_for_color`, etiketin başındaki gürültü karakterini temizleyen `_normalize_label_text`,
+NBP okumasını `clean_nbp_text`/`extract_nbp_reading` ile ayrı iki metinden birleştiren mantık) ve
+`det_db_unclip_ratio` detection-kararlılığı ayarı bu klasörün kopyalarına henüz taşınmadı - bkz. ana
+projedeki `README.md`'nin "Label/value matching" bölümü.
 
 ## Detaylı profiling
 

@@ -48,7 +48,14 @@ video_source.VideoSource  -->  color_masks.build_all_masks / build_combined_mask
 6. **Recognition** — only the matched label+value boxes are cropped and run through PaddleOCR's
    `text_recognizer`. `infer()` returns the same `List[(bbox, text, confidence)]` shape as before
    (so the video overlay is unaffected), plus stores the clean `{label_text: value_text}` reading
-   separately as `backend.last_vitals`.
+   separately as `backend.last_vitals`. `det_db_unclip_ratio` (3.0, up from PaddleOCR's default 1.5 -
+   see `ocr_backend/paddle_backend.py`) pads every detected box with extra margin before that crop:
+   the detector's own box regression is otherwise unstable frame-to-frame even on perfectly static
+   text (confirmed on real footage - the same pixels, same HSV mask, yet the box's left edge drifts
+   by several pixels between frames, some of which clip a thin glyph like "H"'s left stroke clean
+   off and get recognized as "1R"/"IR" instead of "HR"). Measured on this footage: raises "HR"
+   read-accuracy from ~57% to ~92-96% with no new false box merges; pushing it much past ~4.0 starts
+   bleeding in stray neighboring pixels instead.
 7. **Annotate** — detected boxes are colored back according to which channel they fall in
    (`classify_channel`, majority-vote over the box's whole region) and drawn on the original frame,
    along with an FPS/pause/active-channel status overlay.
@@ -160,13 +167,48 @@ only matched pairs -> cropped -> text_recognizer -> {label_text: value_text}
    if *both* its label and its value clear PaddleOCR's own confidence threshold (`drop_score`) —
    same bar the visual overlay already applies.
 
+**Additional cleanup layered on top of the five steps above**, all in `roi_merge.py`:
+
+- **`EXCLUDED_REGIONS`** — static (x1,y1,x2,y2) rectangles, tuned to this monitor layout exactly
+  like the HSV bounds above, dropped before color classification even runs. Currently covers:
+  `imCO2`'s label (its actual reading renders in a desaturated gray no active HSV channel covers,
+  so the label box can never find a same-color value to pair with — it only ever passed through as
+  its own frozen-looking static text, and being the box nearest awRR's real value risked winning
+  that pairing instead of "awRR"), the bottom button bar, the `Pleth`/`1mV` waveform channel labels,
+  intermittent alarm-limit header text, and the NBP block's historical (non-current) auto-BP rows.
+  Confirmed on real footage: this alone cut typical per-frame recognized-box count from ~28-34 down
+  to ~9-19, closer to the "~10 boxes actually worth reading" this module's docstring always promised.
+- **`_tight_bbox_for_color`** — re-derives a classified box's geometry from just its own winning
+  color's mask pixels inside the detector's box, instead of trusting the detector's box extent
+  as-is, and writes the corrected quad back into the detector's own box list (so the later
+  recognition crop benefits too). The detector occasionally fuses two adjacent same-row fields at a
+  large font size into one box even when they're different colors — confirmed on real footage:
+  `awRR`'s white "16" value box sometimes also swallowed `Pulse`'s yellow value right next to it,
+  producing a garbled single reading like `"104 16"`. Tightening to just the white pixels recovers a
+  clean `"16"`.
+- **`_normalize_label_text`** — strips a stray leading punctuation character recognition sometimes
+  prepends to a label only (never the value): confirmed on real footage, `etCO2`'s label reads as
+  `"-etCO"`/`"-etCO2"` and `awRR`'s as `'"awRR'` just as often as the clean version — a tiny stray
+  pixel just left of the label occasionally falls inside the box after the unclip padding above and
+  gets read as a leading `-`/`"`/space.
+- **`clean_nbp_text` / `extract_nbp_reading`** — NBP is a special case: its current reading renders
+  as `"Sys.141/85"` with no gap between the label and the digits, so there's no second box for the
+  five-step algorithm above to ever split it into a (label, value) pair from in the first place, and
+  its own header box (`"NBP Auto 1 min <timestamp>"`) is one long fused string that occasionally
+  swallows extra timestamp/history noise when the detector's box regression merges adjacent lines
+  (the same instability class as the `unclip_ratio` note above). `clean_nbp_text` regex-strips that
+  header down to just `"NBP"` plus whatever `x/y`/`(z)` pattern happens to be fused into it;
+  `extract_nbp_reading` then synthesizes a proper `"NBP": "141/85 (104)"` entry in `last_vitals` by
+  pulling the `x/y` out of whichever recognized text has the `"sys"` keyword and the `(z)` out of
+  whichever recognized text matches that parenthesized pattern — the only vital whose final reading
+  is assembled from two independently-recognized strings rather than one geometric pair.
+
 **Known limitation:** this is heuristic, tuned against the sample footage in `media/`, not a
 guaranteed-correct algorithm. `DEFAULT_VALUE_AREA_RATIO` (3.0), `DEFAULT_MAX_MATCH_DISTANCE`
-(`None`, uncapped), and `DEFAULT_CLUSTER_DISTANCE` (220px) in `roi_merge.py` are the three knobs to
-retune if pairings look wrong on a different monitor layout — same empirical-tuning expectation as
-the HSV bounds above. Verified against the 664-row ground truth benchmark in `benchmark/`: adding
-the proximity-clustering step raised overall accuracy from 51.6% to 54.2% with no per-field
-regressions (see `benchmark/README.md`).
+(`None`, uncapped), `DEFAULT_CLUSTER_DISTANCE` (220px), and `EXCLUDED_REGIONS` in `roi_merge.py` are
+the knobs to retune if pairings look wrong on a different monitor layout — same empirical-tuning
+expectation as the HSV bounds above. See `benchmark/` for the current accuracy numbers (both value
+and label recognition) and the tooling used to measure them.
 
 ---
 
@@ -188,10 +230,64 @@ ocr_backend/
                         Detection/Recognition sub-stages individually (see below)
   __init__.py          get_backend() factory
 rk3576_deploy/         RK3576 (RKNN/NPU) deployment: ONNX/RKNN engines, board inference script
-benchmark/              Ground-truth accuracy benchmark (PC) - see benchmark/README.md
+benchmark/              Ground-truth accuracy benchmarks (PC) - see "Accuracy benchmarking" below
 hsv-find.py            Interactive HSV/BGR pixel inspector used to sample/tune inRange bounds
 media/                 Sample monitor footage for local testing
 ```
+
+---
+
+## Accuracy benchmarking
+
+`benchmark/` measures the pipeline against a **manually-verified, per-second ground truth** —
+`ground_truth_manual.csv` was built by visually reading `media/MH Vitals.mp4` frame by frame (one
+frame per second, ~664 rows) via `make_review_sheets.py` (tiles frames into contact-sheet images,
+kept alongside the sheets themselves in `frames_review/` as an audit trail), never by trusting the
+OCR pipeline's own output — that would make any accuracy number circular.
+
+Two independent benchmarks, both scoped to the 7 vitals ground truth tracks (`NBP`, `Pulse`,
+`awRR`, `etCO2`, `SpO2`, `HR`, `Tperi`):
+
+- **Value benchmark** (`value_benchmark.py`) — does `backend.last_vitals[field]` match ground
+  truth exactly, for every second ground truth has a non-empty reading? Reports Correct / Wrong /
+  Missed / False-Positive counts and Accuracy / Miss-Rate / False-Positive-Rate, per field and
+  overall, plus a detailed per-cell CSV (`value_report.csv`).
+- **Label benchmark** (`label_benchmark.py`) — independent of the value above, does the pipeline
+  recognize the right vital *name*, regardless of whether the accompanying number is also right?
+  Two modes: **Mode 1 (raw)** is exact string match, no normalization at all (`"HR"` vs `"IR"` →
+  Wrong); **Mode 2 (canonical)** first normalizes the recognized label to whichever of the 7 valid
+  names it's closest to via RapidFuzz, accepted only at ≥80 similarity, else `"Unknown"` — a
+  `"Unknown"` result on a field with no close match to any of the 7 valid vital names is a distinct
+  outcome from `"Wrong"` (which means it resembled a *different* real vital than the one expected).
+  Both modes share one alignment step (`label_metrics.align_labels`) — greedy nearest-first,
+  one-to-one pairing between each second's expected fields and the raw recognized labels that
+  second, by string similarity, mirroring `roi_merge.match_labels_with_values`'s own approach just
+  over text instead of pixel distance.
+
+```bash
+python benchmark/value_benchmark.py
+python benchmark/label_benchmark.py
+python benchmark/visualize_results.py   # re-renders the seaborn summary tables below from the
+                                         # report CSVs above - doesn't re-run OCR
+```
+
+`visualize_results.py` turns the three reports into seaborn-styled PNG tables (counts in blue,
+rates/accuracy in a red-green scale) — `value_benchmark_table.png`, `label_raw_table.png`,
+`label_canonical_table.png`, and `benchmark_summary.png` combining all three. Needs `pandas` +
+`seaborn` + `matplotlib` (benchmark-only extras, see Requirements below) - not re-running OCR means
+it stays fast even though the benchmarks themselves each take a full pass over the video.
+
+Current numbers (this footage, this pipeline): Value benchmark **74.7%** overall accuracy (weakest
+fields: `etCO2` 51.5%, `Tperi` 38.5% — see `roi_merge.py`'s known-limitation note). Label benchmark:
+**78.3%** raw / **86.3%** canonical overall — canonical normalization recovers most of `etCO2`'s
+misreadings (51.5% → 99.8%) since those are mostly small character-level noise (a dropped subscript
+digit, a stray leading character), but makes no difference at all for `HR`/`Tperi` (73.4% / 59.8% in
+both modes) — those failures are genuine misses or unrecognizable text, not spelling variants
+RapidFuzz can fix.
+
+`rk3576_deploy/` has its own, older, self-contained `ground_truth.csv`/`compare_utils.py` pair
+(different methodology - 10-second sampling, `imCO2`/NBP-sys-dia-map columns instead of the 7 fields
+above) predating this per-second visual ground truth; see `rk3576_deploy/README.md`.
 
 ---
 
@@ -202,6 +298,12 @@ opencv-python
 numpy
 paddlepaddle      # or paddle-gpu for CUDA acceleration
 paddleocr
+
+# benchmark/ only
+rapidfuzz         # label_metrics.py's canonical-label fuzzy matching
+pandas            # visualize_results.py
+seaborn           # visualize_results.py
+matplotlib        # visualize_results.py
 ```
 
 Install with:
@@ -410,9 +512,11 @@ RKNN-toolkit2 conversion, a simulator engine for testing off-board, and a `board
 `.rknn` models directly through `rknnlite.api.RKNNLite`. See `rk3576_deploy/README.md` for
 conversion steps and board-specific usage. This path has its own self-contained copy of the HSV
 masking, ROI Merge (label/value matching, including the proximity-clustering step above), and
-per-stage profiling logic — kept in sync with this project's `color_masks.py`/`roi_merge.py`/
-`profiler.py` but importing nothing from the parent directory, so the folder can be copied onto the
-board on its own.
+per-stage profiling logic — importing nothing from the parent directory, so the folder can be
+copied onto the board on its own. **Not currently in sync**: the newer `roi_merge.py` fixes above
+(`EXCLUDED_REGIONS`, `_tight_bbox_for_color`, `_normalize_label_text`, `clean_nbp_text`/
+`extract_nbp_reading`) and the `det_db_unclip_ratio` detection-stability tuning haven't been ported
+to `rk3576_deploy/`'s copies yet.
 
 ---
 
