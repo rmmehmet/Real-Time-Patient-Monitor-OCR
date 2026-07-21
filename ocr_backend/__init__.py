@@ -34,6 +34,7 @@ def get_backend(config: OCRConfig) -> OCRBackend:
             use_angle_cls=config.use_angle_cls,
             rec_batch_num=config.rec_batch_num,
             det_db_unclip_ratio=config.det_db_unclip_ratio,
+            det_db_box_thresh=config.det_db_box_thresh,
         )
 
     raise ValueError(f"Unknown backend: {config.backend!r} (valid: 'paddle')")

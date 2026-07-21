@@ -23,6 +23,7 @@ class OCRConfig:
     use_angle_cls: bool = False
     rec_batch_num: int = 16
     det_db_unclip_ratio: float = 3.0  # DB box padding - see ocr_backend/paddle_backend.py's DEFAULT_DET_DB_UNCLIP_RATIO docstring
+    det_db_box_thresh: float = 0.6    # DB box detection threshold (PaddleOCR's own default) - see ocr_backend/paddle_backend.py's DEFAULT_DET_DB_BOX_THRESH docstring for why this isn't lowered
 
     # --- RKNN Backend Settings ---
     rknn_det_model_path: str = ""   # e.g., "models/ch_PP-OCRv4_det.rknn"

@@ -56,6 +56,27 @@ from roi_merge import (
 # characters like "JHR"/"HR."). 3.0 is the safer margin below that cliff.
 DEFAULT_DET_DB_UNCLIP_RATIO = 3.0
 
+# DB postprocessing's default box_thresh (0.6, the minimum average detection
+# probability a candidate polygon must clear to become a box at all) drops
+# Tperi's own big-font value box on a large fraction of frames despite the
+# text being clearly, fully rendered on screen (confirmed on real footage:
+# frames 343/344/346 - identical-looking "101.0" glyphs to frames right next
+# to them where the box IS produced - this is the same per-frame DB
+# probability-map instability behind the unclip_ratio note above, just
+# crossing the box_thresh cutoff entirely instead of only shrinking).
+#
+# Tried lowering it (0.5 and 0.55) - both DID recover Tperi's box at the
+# specific frames above, and raised HR (~73%->~80-82%) and etCO2
+# (~52%->~55%) benchmark accuracy - but Tperi's OWN overall accuracy net
+# WORSENED at both (70.9% at 0.6 -> 65.4% at 0.5 / 66.4% at 0.55), i.e. it
+# fixes the exact frames it was tested against while breaking a larger
+# number of others elsewhere (see benchmark/ - a full-video run is the only
+# way this trade-off shows up; a handful of sample frames looked like a
+# clean win). Left at PaddleOCR's own default until a fix is found that
+# doesn't regress Tperi - see the investigation this constant is currently
+# blocked on before changing it again.
+DEFAULT_DET_DB_BOX_THRESH = 0.6
+
 
 class PaddleOCRBackend(OCRBackend):
     def __init__(
@@ -64,12 +85,15 @@ class PaddleOCRBackend(OCRBackend):
         use_angle_cls: bool = False,
         rec_batch_num: int = 16,
         det_db_unclip_ratio: float = DEFAULT_DET_DB_UNCLIP_RATIO,
+        det_db_box_thresh: float = DEFAULT_DET_DB_BOX_THRESH,
         roi_value_area_ratio: float = DEFAULT_VALUE_AREA_RATIO,
         roi_max_match_distance: Optional[float] = DEFAULT_MAX_MATCH_DISTANCE,
     ):
         from paddleocr import PaddleOCR  # lazy import: RK3576 board does not have PaddleOCR installed, only PC/development environment does
 
-        self._engine = self._create_engine(PaddleOCR, lang, use_angle_cls, rec_batch_num, det_db_unclip_ratio)
+        self._engine = self._create_engine(
+            PaddleOCR, lang, use_angle_cls, rec_batch_num, det_db_unclip_ratio, det_db_box_thresh
+        )
         self._profiler = None
         self._roi_value_area_ratio = roi_value_area_ratio
         self._roi_max_match_distance = roi_max_match_distance
@@ -81,7 +105,18 @@ class PaddleOCRBackend(OCRBackend):
         self.last_vitals: Dict[str, str] = {}
 
     @staticmethod
-    def _create_engine(PaddleOCR, lang: str, use_angle_cls: bool, rec_batch_num: int, det_db_unclip_ratio: float):
+    def _create_engine(
+        PaddleOCR, lang: str, use_angle_cls: bool, rec_batch_num: int,
+        det_db_unclip_ratio: float, det_db_box_thresh: float,
+    ):
+        try:
+            return PaddleOCR(
+                use_angle_cls=use_angle_cls, lang=lang, show_log=False,
+                rec_batch_num=rec_batch_num, det_db_unclip_ratio=det_db_unclip_ratio,
+                det_db_box_thresh=det_db_box_thresh,
+            )
+        except TypeError:
+            pass
         try:
             return PaddleOCR(
                 use_angle_cls=use_angle_cls, lang=lang, show_log=False,

@@ -94,6 +94,23 @@ EXCLUDED_REGIONS: List[Tuple[int, int, int, int]] = [
                              # detected as its own small box around x=180-261) can still slip
                              # through and pair into a stray, harmless extra entry; the real
                              # current reading is unaffected either way.
+    (1070, 503, 1170, 532),  # Tperi's own upper alarm-limit number (e.g. "101.0") - normally a
+                             # dim/desaturated green too faint to pass color_masks' GREEN_LOW/HIGH
+                             # V floor at all, so it's invisible to the pipeline. Once Tperi's
+                             # actual reading reaches that limit, the monitor re-renders this
+                             # number in full-brightness green as an alarm cue (confirmed on real
+                             # footage: sampled BGR (33,96,38) below the limit vs (13,246,0) at/above
+                             # it) - indistinguishable from real text at that point, and since
+                             # classify_value_label_rois already correctly keeps the big current-
+                             # reading box as "value" by area regardless (this box stays label-sized
+                             # even lit up), the only failure mode is match_labels_with_values
+                             # sometimes preferring this now-visible number over "Tperi" itself as
+                             # the nearer label (confirmed on real footage: last_vitals keyed by a
+                             # garbled "L01."/"01." instead of "Tperi", with "Tperi" itself dropped
+                             # to an unpaired passthrough). Excluding this one static position stops
+                             # it from ever being a label candidate, whether dim or lit - Tperi's own
+                             # label position (center y~483, see above) and its value's position
+                             # (center y>=542) both sit safely outside this range either way.
 ]
 
 
@@ -493,7 +510,10 @@ def build_label_value_output(pairs: Sequence[Tuple[int, int]], texts: Mapping[in
             practice, since usually only a subset of the original boxes are
             ever recognized at all.
     """
-    return {_normalize_label_text(texts[label_idx]): texts[value_idx] for label_idx, value_idx in pairs}
+    return {
+        _normalize_label_text(texts[label_idx]): _normalize_value_text(texts[value_idx])
+        for label_idx, value_idx in pairs
+    }
 
 
 _LEADING_NOISE_RE = re.compile(r"^[^A-Za-z0-9]+")
@@ -507,8 +527,24 @@ def _normalize_label_text(text: str) -> str:
     inside the box after _tight_bbox_for_color/unclip padding and gets read as
     a leading "-"/'"'/space). Only ever touches the label side of a pair - the
     value side is left untouched since a leading "(" is meaningful there (the
-    NBP mean reading)."""
+    NBP mean reading) - see _normalize_value_text for the value-side
+    equivalent, which preserves that one character instead of stripping it."""
     return _LEADING_NOISE_RE.sub("", text)
+
+
+_VALUE_LEADING_NOISE_RE = re.compile(r"^[^A-Za-z0-9(]+")
+
+
+def _normalize_value_text(text: str) -> str:
+    """Strips the same kind of stray leading noise as _normalize_label_text,
+    but from the value side of a pair - confirmed on real footage this
+    happens there too (e.g. Tperi's value reading as " 98.8"/": 101.0"/
+    "* 101.7" instead of the clean "98.8"/"101.0"/"101.7", accounting for the
+    large majority of Tperi's benchmark "Wrong" results: same number,
+    just not an exact string match against ground truth). A leading "(" is
+    excluded from the strip set (unlike the label-side version) since it's
+    meaningful on the value side - NBP's mean reading, e.g. "(104)"."""
+    return _VALUE_LEADING_NOISE_RE.sub("", text).strip()
 
 
 _NBP_KEYWORD_RE = re.compile(r"nbp", re.IGNORECASE)
