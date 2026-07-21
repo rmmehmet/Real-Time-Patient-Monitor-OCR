@@ -37,6 +37,7 @@ from roi_merge import (
     DEFAULT_VALUE_AREA_RATIO,
     build_label_value_output,
     clean_nbp_text,
+    extract_nbp_reading,
     prepare_ocr_rois,
 )
 
@@ -200,6 +201,13 @@ class PaddleOCRBackend(OCRBackend):
         # reliable reading either way.
         confident_pairs = [(l, v) for l, v in pairs if l in confident_indices and v in confident_indices]
         self.last_vitals = build_label_value_output(confident_pairs, texts_by_box_idx)
+
+        # NBP never forms a geometric label:value pair (see extract_nbp_reading's
+        # docstring) - built separately here from the same confidence-filtered
+        # texts every other reading already comes from.
+        nbp_reading = extract_nbp_reading(texts_by_box_idx[i] for i in confident_indices)
+        if nbp_reading is not None:
+            self.last_vitals["NBP"] = nbp_reading
 
         return parsed
 

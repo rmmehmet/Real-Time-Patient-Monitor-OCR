@@ -32,7 +32,7 @@ detect and recognize steps.
 
 import math
 import re
-from typing import Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
+from typing import Dict, Iterable, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -505,3 +505,43 @@ def clean_nbp_text(text: str) -> str:
     if mean:
         parts.append(mean.group())
     return " ".join(parts)
+
+
+_SYS_KEYWORD_RE = re.compile(r"sys", re.IGNORECASE)
+
+
+def extract_nbp_reading(texts: Iterable[str]) -> Optional[str]:
+    """Builds the "141/85 (104)" reading string for a synthetic "NBP" entry
+    in last_vitals.
+
+    Unlike every other vital here, NBP's current reading can never become a
+    geometric label:value pair: "Sys.141/85" renders as one unbroken string
+    with no gap between the "Sys." keyword and the numbers (confirmed on real
+    footage - stable across frames), so there's no second box for
+    classify_value_label_rois/match_labels_with_values to split it into in
+    the first place. The "(104)" mean reading is a genuinely separate box
+    though, so this pulls the "x/y" out of whichever recognized text has the
+    "sys" keyword and the "(z)" out of whichever text matches that pattern,
+    and glues them into the one string a caller would expect from a normal
+    pair's value side.
+
+    Returns None if no "sys"-keyword text with a "x/y" value was found in
+    `texts` at all (nothing worth reporting as an NBP reading this frame).
+    """
+    sys_value = None
+    mean_value = None
+    for text in texts:
+        if sys_value is None and _SYS_KEYWORD_RE.search(text):
+            match = _SYS_DIA_RE.search(text)
+            if match:
+                sys_value = match.group()
+        if mean_value is None:
+            match = _MEAN_RE.search(text)
+            if match:
+                mean_value = match.group()
+        if sys_value is not None and mean_value is not None:
+            break
+
+    if sys_value is None:
+        return None
+    return f"{sys_value} {mean_value}" if mean_value else sys_value
