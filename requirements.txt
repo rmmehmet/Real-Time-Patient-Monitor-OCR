@@ -1,8 +1,14 @@
-# for package installation in PC / development environment 
+# for package installation in PC / development environment
 opencv-python
 numpy
 paddlepaddle        # : paddlepaddle for GPU: paddle-gpu
 paddleocr
+
+# benchmark/ only (label_metrics.py fuzzy matching + result table rendering)
+rapidfuzz
+pandas
+seaborn
+matplotlib
 
 # RK3576 onbord inference engine (RKNN/NPU) installation
 # opencv-python (if have not screen display, install opencv-python-headless)
