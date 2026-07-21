@@ -36,8 +36,25 @@ from roi_merge import (
     DEFAULT_MAX_MATCH_DISTANCE,
     DEFAULT_VALUE_AREA_RATIO,
     build_label_value_output,
+    clean_nbp_text,
     prepare_ocr_rois,
 )
+
+# DB postprocessing's default (1.5) expands each detected text polygon just
+# enough to undo DB's own training-time shrink - but on thin/small glyphs
+# (e.g. this footage's "HR" label) the per-frame detection probability map is
+# unstable near its threshold even though the on-screen pixels are identical
+# frame to frame (confirmed on real footage: same static "HR" text, same HSV
+# mask, yet the detector box start-x drifts by several pixels frame to frame,
+# occasionally landing past "H"'s left stroke - recognized as "1R"/"IR"/"HF"
+# instead of "HR"). A bigger unclip_ratio pads every box with more margin
+# before recognition, which absorbs that jitter. Measured on this footage
+# (150-frame sample): default 1.5 -> ~57% of HR reads correct, 3.0 -> ~92%,
+# 3.5 -> ~96% with no new false box merges (avg boxes/frame unchanged);
+# ratios past ~4.0 start bleeding in stray neighboring pixels (extra leading
+# characters like "JHR"/"HR."). 3.0 is the safer margin below that cliff.
+DEFAULT_DET_DB_UNCLIP_RATIO = 3.0
+
 
 class PaddleOCRBackend(OCRBackend):
     def __init__(
@@ -45,12 +62,13 @@ class PaddleOCRBackend(OCRBackend):
         lang: str = "en",
         use_angle_cls: bool = False,
         rec_batch_num: int = 16,
+        det_db_unclip_ratio: float = DEFAULT_DET_DB_UNCLIP_RATIO,
         roi_value_area_ratio: float = DEFAULT_VALUE_AREA_RATIO,
         roi_max_match_distance: Optional[float] = DEFAULT_MAX_MATCH_DISTANCE,
     ):
         from paddleocr import PaddleOCR  # lazy import: RK3576 board does not have PaddleOCR installed, only PC/development environment does
 
-        self._engine = self._create_engine(PaddleOCR, lang, use_angle_cls, rec_batch_num)
+        self._engine = self._create_engine(PaddleOCR, lang, use_angle_cls, rec_batch_num, det_db_unclip_ratio)
         self._profiler = None
         self._roi_value_area_ratio = roi_value_area_ratio
         self._roi_max_match_distance = roi_max_match_distance
@@ -62,7 +80,14 @@ class PaddleOCRBackend(OCRBackend):
         self.last_vitals: Dict[str, str] = {}
 
     @staticmethod
-    def _create_engine(PaddleOCR, lang: str, use_angle_cls: bool, rec_batch_num: int):
+    def _create_engine(PaddleOCR, lang: str, use_angle_cls: bool, rec_batch_num: int, det_db_unclip_ratio: float):
+        try:
+            return PaddleOCR(
+                use_angle_cls=use_angle_cls, lang=lang, show_log=False,
+                rec_batch_num=rec_batch_num, det_db_unclip_ratio=det_db_unclip_ratio,
+            )
+        except TypeError:
+            pass
         try:
             return PaddleOCR(
                 use_angle_cls=use_angle_cls, lang=lang, show_log=False,
@@ -163,6 +188,7 @@ class PaddleOCRBackend(OCRBackend):
         with measure("OCR Result Merge"):
             for box_idx, rec_result in zip(needed_indices, rec_res):
                 text, confidence = rec_result[0], rec_result[1]
+                text = clean_nbp_text(text)
                 texts_by_box_idx[box_idx] = text
                 if confidence >= drop_score:
                     confident_indices.add(box_idx)

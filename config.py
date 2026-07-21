@@ -22,6 +22,7 @@ class OCRConfig:
     lang: str = "en"
     use_angle_cls: bool = False
     rec_batch_num: int = 16
+    det_db_unclip_ratio: float = 3.0  # DB box padding - see ocr_backend/paddle_backend.py's DEFAULT_DET_DB_UNCLIP_RATIO docstring
 
     # --- RKNN Backend Settings ---
     rknn_det_model_path: str = ""   # e.g., "models/ch_PP-OCRv4_det.rknn"

@@ -31,6 +31,7 @@ detect and recognize steps.
 """
 
 import math
+import re
 from typing import Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 import numpy as np
@@ -73,7 +74,26 @@ DEFAULT_CLUSTER_DISTANCE = 220.0      # rule 0 (pre-split): max center-to-center
 # being the closest label to awRR's own value risks winning that pairing
 # instead of "awRR" in match_labels_with_values' nearest-neighbor match.
 EXCLUDED_REGIONS: List[Tuple[int, int, int, int]] = [
-    (845, 430, 930, 480),  # imCO2 label - see note above
+    (845, 430, 930, 480),    # imCO2 label - see note above
+    (0, 645, 1280, 720),     # bottom button bar (Silence/Pause/Start/Graph/Main/...) - static UI
+                             # chrome, not a vital; confirmed on real footage this is ~20 of the
+                             # ~30 boxes recognized per frame when left unfiltered
+    (0, 185, 80, 240),       # "Pleth" waveform channel label
+    (55, 85, 120, 125),      # "1mV" waveform scale label
+    (280, 25, 410, 70),      # "** Tperi" alarm-limit header text (appears intermittently)
+    (580, 25, 650, 70),      # "High" alarm-limit header text (appears intermittently)
+    (260, 455, 500, 575),    # NBP history rows (past auto-BP readings stacked below the current
+                             # one) - the current reading's own "NBP Auto 1 min <time>" header
+                             # (even when it fuses with extra content - see clean_nbp_text),
+                             # "Sys.<x>/<y>", and "(<mean>)" boxes all stay left of x=260 on real
+                             # footage (their observed x-max tops out ~245); history rows start
+                             # at x~257-271. Only the current reading is a vital; history is a
+                             # trend list, not something last_vitals needs. Narrower than this
+                             # would also start clipping the header when it fuses wide (up to
+                             # x~489, center~244) - a rare leftover timestamp fragment ("07:49 AM"
+                             # detected as its own small box around x=180-261) can still slip
+                             # through and pair into a stray, harmless extra entry; the real
+                             # current reading is unaffected either way.
 ]
 
 
@@ -128,6 +148,38 @@ def _classify_with_fill_ratio(masks: Dict[str, np.ndarray], x1: int, y1: int, x2
     return best_name, (best_count / area if area else 0.0)
 
 
+def _tight_bbox_for_color(mask: np.ndarray, x1: int, y1: int, x2: int, y2: int) -> Optional[Tuple[int, int, int, int]]:
+    """Recomputes a box's extent from just the winning color's own foreground
+    pixels inside the detector's box, instead of trusting the detector's own
+    box extent as-is.
+
+    The detector's own box regression is occasionally too generous, fusing
+    two adjacent same-row fields into one box when they sit close together at
+    a large font size - confirmed on real footage: awRR's white "16" value
+    box sometimes also swallows Pulse's yellow value right next to it (one
+    box spanning both, recognized as a single garbled "104 16" string). Since
+    group_rois_by_color already knows which single color a box is being
+    filed under, tightening its geometry down to just that color's own
+    pixels drops the other field's content before recognition ever sees it -
+    confirmed on real footage: the same box, cropped to just its white pixels,
+    recognizes cleanly as "16" instead of "104 16". A box that was already
+    tight for its own color is unaffected (the tight bbox just reproduces the
+    same extent), so this is safe to apply unconditionally, not only to
+    boxes suspected of being fused.
+    """
+    h, w = mask.shape[:2]
+    x1c, y1c = max(0, min(int(x1), w - 1)), max(0, min(int(y1), h - 1))
+    x2c, y2c = max(0, min(int(x2), w - 1)), max(0, min(int(y2), h - 1))
+    if x2c < x1c or y2c < y1c:
+        return None
+
+    region = mask[y1c:y2c + 1, x1c:x2c + 1]
+    ys, xs = np.nonzero(region)
+    if len(xs) == 0:
+        return None
+    return (x1c + int(xs.min()), y1c + int(ys.min()), x1c + int(xs.max()), y1c + int(ys.max()))
+
+
 def group_rois_by_color(
     boxes: Sequence[np.ndarray], image: np.ndarray, min_fill_ratio: float = DEFAULT_MIN_FILL_RATIO
 ) -> Dict[str, List[RoiBox]]:
@@ -147,6 +199,12 @@ def group_rois_by_color(
 
     A box centered inside EXCLUDED_REGIONS is dropped the same way, before
     color classification even runs - see that constant's docstring.
+
+    Every surviving box also has its geometry tightened to its winning
+    color's own pixels (see _tight_bbox_for_color) - and `boxes[roi.index]`
+    is overwritten in place with that tightened quad, so the caller's later
+    recognition crop (which re-indexes the same `boxes` sequence by index)
+    picks up the correction too, not just this function's own grouping.
     """
     rois = [_to_roi_box(i, box) for i, box in enumerate(boxes)]
     if not rois:
@@ -160,6 +218,17 @@ def group_rois_by_color(
         color, fill_ratio = _classify_with_fill_ratio(masks, roi.x, roi.y, roi.x + roi.width, roi.y + roi.height)
         if color == "unknown" or fill_ratio < min_fill_ratio:
             continue
+
+        tight = _tight_bbox_for_color(masks[color], roi.x, roi.y, roi.x + roi.width, roi.y + roi.height)
+        if tight is not None:
+            tx1, ty1, tx2, ty2 = tight
+            boxes[roi.index][:] = np.array(
+                [[tx1, ty1], [tx2, ty1], [tx2, ty2], [tx1, ty2]], dtype=boxes[roi.index].dtype
+            )
+            roi = RoiBox(
+                roi.index, tx1, ty1, tx2 - tx1, ty2 - ty1,
+                (tx2 - tx1) * (ty2 - ty1), (tx1 + tx2) // 2, (ty1 + ty2) // 2,
+            )
         groups.setdefault(color, []).append(roi)
     return groups
 
@@ -385,4 +454,54 @@ def build_label_value_output(pairs: Sequence[Tuple[int, int]], texts: Mapping[in
             practice, since usually only a subset of the original boxes are
             ever recognized at all.
     """
-    return {texts[label_idx]: texts[value_idx] for label_idx, value_idx in pairs}
+    return {_normalize_label_text(texts[label_idx]): texts[value_idx] for label_idx, value_idx in pairs}
+
+
+_LEADING_NOISE_RE = re.compile(r"^[^A-Za-z0-9]+")
+
+
+def _normalize_label_text(text: str) -> str:
+    """Strips a stray leading punctuation character recognition sometimes
+    prepends to a label (confirmed on real footage: etCO2's label reads as
+    "-etCO"/"-etCO2" and awRR's as '"awRR' just as often as the clean "etCO2"/
+    "awRR" - a tiny stray pixel just left of the label occasionally falls
+    inside the box after _tight_bbox_for_color/unclip padding and gets read as
+    a leading "-"/'"'/space). Only ever touches the label side of a pair - the
+    value side is left untouched since a leading "(" is meaningful there (the
+    NBP mean reading)."""
+    return _LEADING_NOISE_RE.sub("", text)
+
+
+_NBP_KEYWORD_RE = re.compile(r"nbp", re.IGNORECASE)
+_SYS_DIA_RE = re.compile(r"\d{2,3}\s*/\s*\d{2,3}")
+_MEAN_RE = re.compile(r"\(\s*\d{1,3}\s*\)")
+
+
+def clean_nbp_text(text: str) -> str:
+    """Strips everything except the "NBP" keyword and the two value patterns
+    (systolic/diastolic "x/y", mean "(z)") out of the NBP block's current-
+    reading header box.
+
+    That header box is a single fused string containing "NBP", "Auto 1 min",
+    a timestamp, and - on frames where the detector's box regression merges
+    adjacent lines (the same kind of box instability behind the "HR"
+    mis-reads and the awRR/Pulse fusion elsewhere in this pipeline) -
+    sometimes a second timestamp and the reading itself too. None of the
+    "Auto 1 min"/timestamp noise is a vital reading; only "NBP" plus whichever
+    "x/y" and "(z)" patterns happen to be present are.
+
+    A no-op for any text without the "NBP" keyword (e.g. the already-clean
+    "Sys.141/85" or "(104)" boxes elsewhere in the same block) - only this
+    one specific header format needs cleaning.
+    """
+    if not _NBP_KEYWORD_RE.search(text):
+        return text
+
+    parts = ["NBP"]
+    sys_dia = _SYS_DIA_RE.search(text)
+    if sys_dia:
+        parts.append(sys_dia.group())
+    mean = _MEAN_RE.search(text)
+    if mean:
+        parts.append(mean.group())
+    return " ".join(parts)
