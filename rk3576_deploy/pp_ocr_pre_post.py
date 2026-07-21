@@ -39,7 +39,17 @@ DET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
 # PaddleOCR CLI defaults (det_db_thresh / det_db_box_thresh / det_db_unclip_ratio)
 DB_THRESH = 0.3
 DB_BOX_THRESH = 0.6
-DB_UNCLIP_RATIO = 1.5
+# PaddleOCR'in kendi varsayilani 1.5'ti - ana projede (ocr_backend/paddle_backend.py,
+# DEFAULT_DET_DB_UNCLIP_RATIO) gercek footage'da 3.0'a yukseltildi: DB'nin frame-basina
+# olasilik haritasi ince/kucuk glyph'lerde (bu footage'da "HR" etiketi) kararsiz, ayni
+# statik piksellerde bile kutunun sol kenari kareden kareye kayip bazen "H" harfinin sol
+# cizgisini kirpiyor ("HR" yerine "1R"/"IR"/"HF" okunuyor). unclip_ratio'yu artirmak her
+# kutuya daha fazla pay birakip bu titremeyi yutuyor - 150 kare ornekte olculdu: 1.5 ->
+# ~%57 dogru "HR" okuma, 3.0 -> ~%92, 3.5 -> ~%96 (yeni sahte kutu birlesmesi yok);
+# ~4.0'in ustunde komsu piksel sizmaya basliyor. Bu, model yapisina degil DB
+# post-processing'in kendi (pyclipper unclip) esigine ait bir parametre oldugu icin
+# burada da ayni deger kullanildi - kartta/simulatorde henuz dogrulanmadi.
+DB_UNCLIP_RATIO = 3.0
 DB_MAX_CANDIDATES = 1000
 DB_MIN_SIZE = 3
 

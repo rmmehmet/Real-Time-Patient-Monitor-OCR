@@ -21,10 +21,10 @@ HSV/ROI-Merge/profiling katmanında.
 | `profiler.py` | Ana projedeki `profiler.py` ile birebir aynı (`FrameProfiler`) - değişiklik yok |
 | `engines.py` | Motor sınıfları — `OnnxEngine` / `RknnSimEngine` / `BoardEngine` (`build_engine()` ile seçilir) |
 | `infer_hsv_onnx_video.py` | Giriş noktası — CLI + video döngüsü, yukarıdaki modülleri birleştirir |
-| `MH Vitals.mp4` | Ana projedeki sample video'nun bir kopyası - `ground_truth.csv` bu videoya göre hazırlandı |
-| `ground_truth.csv` | Bu klasörün kendi, eski/ayrı ground truth'u - 10 saniyede bir örnekleme, `HR/SpO2/etCO2/imCO2/awRR/Tperi/NBP_sys/NBP_dia/NBP_map` kolonlari. `../benchmark/`'daki PC tarafı artık farklı bir metodolojiye (saniyede bir, görsel olarak elle doğrulanmış `ground_truth_manual.csv`, 7 alan: `NBP/Pulse/awRR/etCO2/SpO2/HR/Tperi`) geçti - bu dosya artık PC tarafındaki hiçbir dosyayla birebir aynı değil, sadece bu klasörün kendi bağımsız kopyası |
-| `compare_utils.py` | Bu klasörün kendi, eski karşılaştırma mantığı - `../benchmark/`'da artık kullanılmıyor (PC tarafı `value_metrics.py`/`label_metrics.py`'ye geçti), burada sadece bu klasörün "tek başına çalışabilmeli" kuralına uyması için duruyor |
-| `benchmark_board.py` | `infer_hsv_onnx_video.py`'yi yukarıdaki `ground_truth.csv`'ye karşı çalıştırıp `compare_utils.py` ile doğruluk raporu üretir - PC tarafının artık kullanmadığı eski metodoloji, kart tarafında hâlâ bu şekilde çalışıyor |
+| `MH Vitals.mp4` | Ana projedeki sample video'nun bir kopyası (MD5 doğrulandı - birebir aynı dosya) - `ground_truth.csv` bu videoya göre hazırlandı |
+| `ground_truth.csv` | **(2026-07-21 güncellendi)** `../benchmark/ground_truth_manual.csv` ile BİREBİR AYNI dosya - saniyede bir, görsel olarak elle doğrulanmış 7 alan (`NBP/Pulse/awRR/etCO2/SpO2/HR/Tperi`, `NBP` tek `"141/85 (104)"` string'i). Eski 10-saniyede-bir örneklenen, `imCO2`/`NBP_sys`/`NBP_dia`/`NBP_map` içeren 9 alanlık sürümün yerini aldı |
+| `compare_utils.py` | **(2026-07-21 güncellendi)** `../benchmark/value_metrics.py` ile BİREBİR AYNI mantık (Correct/Wrong/Missed/FalsePositive, Accuracy/MissRate/FPRate) - artık bulanık (difflib) etiket eşlemesine gerek yok, çünkü `vitals` sözlüğü zaten canonical alan adıyla aranıyor (ana projenin `ocr_backend/paddle_backend.py`'siyle aynı yaklaşım) |
+| `benchmark_board.py` | `infer_hsv_onnx_video.py`'yi yukarıdaki `ground_truth.csv`'ye karşı çalıştırıp `compare_utils.py` ile doğruluk raporu üretir - artık `../benchmark/value_benchmark.py` ile birebir aynı metodoloji ve metrikler, PC ve kart sonuçları doğrudan karşılaştırılabilir |
 
 ## HSV renk maskeleme + ROI Merge (label/value)
 
@@ -57,12 +57,21 @@ gönderilir - geri kalan her şey (eşleşmeyen alarm limitleri, dalga formu gü
 tanınmadan elenir. Her karede `Vitals: {'HR': '78', 'SpO2': '99', ...}` satırı yazdırılır
 (`--profile` bayrağından bağımsız, her zaman).
 
-**Henüz senkron değil:** ana projedeki `roi_merge.py`'ye sonradan eklenen düzeltmeler
-(`EXCLUDED_REGIONS` statik dışlama bölgeleri, kutuyu kendi renginin piksellerine göre sıkılaştıran
-`_tight_bbox_for_color`, etiketin başındaki gürültü karakterini temizleyen `_normalize_label_text`,
-NBP okumasını `clean_nbp_text`/`extract_nbp_reading` ile ayrı iki metinden birleştiren mantık) ve
-`det_db_unclip_ratio` detection-kararlılığı ayarı bu klasörün kopyalarına henüz taşınmadı - bkz. ana
-projedeki `README.md`'nin "Label/value matching" bölümü.
+**Senkronize edildi (2026-07-21):** ana projedeki `roi_merge.py`'ye PC/PaddleOCR üzerinde gerçek
+footage'a karşı bulunup düzeltilen tüm kök-sebep hataları buraya da taşındı - `EXCLUDED_REGIONS`
+statik dışlama bölgeleri (imCO2 etiketi, footer buton çubuğu, Pleth/1mV etiketleri, alarm-limit
+başlıkları, NBP geçmiş satırları, Tperi'nin parlayan üst alarm-limit sayısı), kutuyu kendi renginin
+piksellerine göre sıkılaştıran `_tight_bbox_for_color`, etiket/değer taraflarındaki gürültü
+karakterlerini temizleyen `_normalize_label_text`/`_normalize_value_text`, NBP okumasını
+`clean_nbp_text`/`extract_nbp_reading` ile birleştiren mantık, ve eşleşmeyen kutuları artık
+düşürmeyen (`passthrough`) davranış - hepsi `infer_hsv_onnx_video.py`'ye de işlendi. `pp_ocr_pre_post.py`'
+deki `DB_UNCLIP_RATIO` da PC'nin `det_db_unclip_ratio` bulgusuyla (1.5 → 3.0) hizalandı - bu, model
+yapısına değil DB post-processing'in kendi (pyclipper unclip) parametresine ait, bkz. o sabitin
+yorumu. **Önemli:** bu makinede ne `onnxruntime` ne `rknnlite`/`rknn-toolkit2` kurulu olduğu için bu
+port GERÇEK KARTTA/SİMÜLATÖRDE ÇALIŞTIRILARAK DOĞRULANAMADI - sadece mantık, gerçek PC tarafının
+tespit ettiği kutu koordinatlarıyla (aynı video, aynı `roi_merge.py` girdileri) çapraz kontrol
+edildi ve PC ile birebir aynı çıktıyı verdiği doğrulandı. Kartta/WSL simülatöründe
+`benchmark_board.py` ile gerçek çalıştırma testi hâlâ gerekiyor.
 
 ## Detaylı profiling
 

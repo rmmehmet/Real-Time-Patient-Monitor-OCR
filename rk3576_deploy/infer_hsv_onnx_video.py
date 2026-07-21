@@ -90,7 +90,7 @@ import numpy as np
 from engines import build_engine
 from hsv_mask import build_combined_mask
 from profiler import FrameProfiler
-from roi_merge import build_label_value_output, prepare_ocr_rois
+from roi_merge import build_label_value_output, clean_nbp_text, extract_nbp_reading, prepare_ocr_rois
 from pp_ocr_pre_post import (
     det_preprocess, det_postprocess,
     rec_preprocess, ctc_greedy_decode,
@@ -201,7 +201,7 @@ def process_frame(frame, engine, char_dict, active_channels, min_confidence, pro
         return output, {}, []
 
     with measure("ROI Merge"):
-        pairs, passthrough = prepare_ocr_rois(boxes, combined)
+        pairs, passthrough, _channel_by_index = prepare_ocr_rois(boxes, combined)
 
     if not pairs and not passthrough:
         return output, {}, []
@@ -229,6 +229,11 @@ def process_frame(frame, engine, char_dict, active_channels, min_confidence, pro
     if valid_crops:
         rec_results = recognize_batched(engine, char_dict, valid_crops, profiler)
         for box_idx, (text, conf) in zip(valid_box_indices, rec_results):
+            # clean_nbp_text: NBP blogunun mevcut-okuma baslik kutusu "NBP",
+            # "Auto 1 min" ve bir zaman damgasini TEK kaynasmis string olarak
+            # veriyor - vital olmayan kismini burada temizliyoruz (ana
+            # projedeki paddle_backend.py ile ayni yer/sira).
+            text = clean_nbp_text(text)
             texts_by_box_idx[box_idx] = text
             if text and conf >= min_confidence:
                 confident_indices.add(box_idx)
@@ -236,6 +241,14 @@ def process_frame(frame, engine, char_dict, active_channels, min_confidence, pro
     with measure("OCR Result Merge"):
         confident_pairs = [(l, v) for l, v in pairs if l in confident_indices and v in confident_indices]
         vitals = build_label_value_output(confident_pairs, texts_by_box_idx)
+
+        # NBP hicbir zaman geometrik bir label:value cifti olusturamiyor
+        # (bkz. extract_nbp_reading'in docstring'i) - guven esigini gecmis
+        # ayni metinlerden burada ayrica olusturuluyor, ana projedeki
+        # paddle_backend.py ile ayni mantik.
+        nbp_reading = extract_nbp_reading(texts_by_box_idx[i] for i in confident_indices)
+        if nbp_reading is not None:
+            vitals["NBP"] = nbp_reading
 
     with measure("Visualization"):
         for box_idx in needed_indices:

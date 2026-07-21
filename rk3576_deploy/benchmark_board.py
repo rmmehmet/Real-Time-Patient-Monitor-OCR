@@ -2,15 +2,19 @@
 """
 benchmark_board.py
 ===================
-../benchmark/benchmark_pc.py'nin RK3576/RKNN (ya da WSL rknn-sim/ONNX)
+../benchmark/value_benchmark.py'nin RK3576/RKNN (ya da WSL rknn-sim/ONNX)
 karsiligi - infer_hsv_onnx_video.py'nin process_frame()'ini ground_truth.csv'ye
 karsi calistirip alan-basina ve genel dogruluk raporu uretir.
 
-ground_truth.csv NASIL OLUSTURULDU: bkz. ../benchmark/README.md - media/MH
-Vitals.mp4'te her 10 saniyede bir kare, gercek ekran goruntusu GORSEL olarak
-(OCR'a guvenilmeden) okunarak elle dogrulanmis degerler.
+ground_truth.csv NASIL OLUSTURULDU (2026-07-21 senkronizasyonu): artik
+../benchmark/ground_truth_manual.csv ile BIREBIR AYNI dosya (video MD5
+dogrulandi - iki kopya birebir ayni) - media/MH Vitals.mp4'te SANIYEDE BIR
+kare, gercek ekran goruntusu GORSEL olarak (OCR'a guvenilmeden) tek tek
+okunarak elle dogrulanmis 7 alan (NBP/Pulse/awRR/etCO2/SpO2/HR/Tperi). Eski
+surum 10 saniyede bir orneklenen, imCO2/NBP_sys/NBP_dia/NBP_map iceren 9
+alanlik bir dosyaydi - bkz. compare_utils.py'nin senkronizasyon notu.
 
-Bu dosya, ../benchmark/benchmark_pc.py ile AYNI compare_utils.py mantigini
+Bu dosya, ../benchmark/value_benchmark.py ile AYNI compare_utils.py mantigini
 kullanir (bu klasordeki kopya - rk3576_deploy'un "tek basina calisabilmeli"
 kuralina uyar) - boylece PC ve kart sonuclari BIREBIR AYNI metrikle
 karsilastirilabilir.
@@ -86,24 +90,25 @@ def main() -> None:
                 print(f"t={t}s: kare okunamadi (video sonu?), atlaniyor.")
                 continue
 
-            _output, vitals, recognized_texts = process_frame(
+            _output, vitals, _recognized_texts = process_frame(
                 frame, engine, char_dict, active_channels, args.min_confidence, profiler,
             )
 
-            frame_result = compare_frame(vitals, recognized_texts, ground_truth[t])
+            frame_result = compare_frame(vitals, ground_truth[t])
             all_results[t] = frame_result
 
             for field, outcome in frame_result.items():
                 detail_rows.append({
                     "time_s": t, "field": field,
                     "expected": outcome["expected"], "predicted": outcome["predicted"],
-                    "match": outcome["match"],
+                    "status": outcome["status"],
                 })
 
-            print(f"t={t:>4}s | " + " | ".join(
-                f"{field}: {outcome['predicted']!r} ({'OK' if outcome['match'] else 'MISS'}, beklenen={outcome['expected']!r})"
-                for field, outcome in frame_result.items()
-            ))
+            if frame_result:
+                print(f"t={t:>4}s | " + " | ".join(
+                    f"{field}: {outcome['predicted']!r} ({outcome['status']}, beklenen={outcome['expected']!r})"
+                    for field, outcome in frame_result.items()
+                ))
     finally:
         cap.release()
         engine.close()
@@ -112,7 +117,7 @@ def main() -> None:
 
     if args.output:
         with open(args.output, "w", newline="", encoding="utf-8") as f:
-            writer = csv.DictWriter(f, fieldnames=["time_s", "field", "expected", "predicted", "match"])
+            writer = csv.DictWriter(f, fieldnames=["time_s", "field", "expected", "predicted", "status"])
             writer.writeheader()
             writer.writerows(detail_rows)
         print(f"\nDetayli sonuclar yazildi: {args.output}")
