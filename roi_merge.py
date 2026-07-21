@@ -60,6 +60,27 @@ DEFAULT_CLUSTER_DISTANCE = 220.0      # rule 0 (pre-split): max center-to-center
                                        # on-screen field cluster - see classify_value_label_rois' docstring for why
                                        # this has to happen BEFORE the area-based split, not instead of it.
 
+# Monitor-layout-specific static exclusion zones (x1, y1, x2, y2, at capture
+# resolution), like the HSV bounds in color_masks.py - not part of the general
+# rule 0-3 pipeline, just boxes known in advance to be worth dropping before
+# any of it runs. Currently: imCO2's label. Its actual reading renders in a
+# desaturated gray this pipeline's active channels don't cover (no "gray"
+# channel in color_masks.py), so the label box can never find a same-color
+# value to pair with - it only ever passes through recognition as its own
+# static text ("imCO2", confirmed unchanged across frames 50/300/600/900 on
+# real footage, always at ~(855,440)-(918,471)), which is worse than not
+# recognizing it at all: it looks like a genuine (if frozen) reading, and
+# being the closest label to awRR's own value risks winning that pairing
+# instead of "awRR" in match_labels_with_values' nearest-neighbor match.
+EXCLUDED_REGIONS: List[Tuple[int, int, int, int]] = [
+    (845, 430, 930, 480),  # imCO2 label - see note above
+]
+
+
+def _is_excluded(roi: "RoiBox", regions: Sequence[Tuple[int, int, int, int]]) -> bool:
+    """True if roi's center falls inside any of `regions` (see EXCLUDED_REGIONS)."""
+    return any(x1 <= roi.center_x <= x2 and y1 <= roi.center_y <= y2 for x1, y1, x2, y2 in regions)
+
 
 class RoiBox(NamedTuple):
     """One detector box reduced to exactly the properties this module needs.
@@ -123,6 +144,9 @@ def group_rois_by_color(
     detected as a false-positive "text" box only fills a thin sliver of the
     wide box the detector drew around it. Confirmed on real footage: an ECG
     trace box filled ~3% of its area vs 18-39% for every real text box.
+
+    A box centered inside EXCLUDED_REGIONS is dropped the same way, before
+    color classification even runs - see that constant's docstring.
     """
     rois = [_to_roi_box(i, box) for i, box in enumerate(boxes)]
     if not rois:
@@ -131,6 +155,8 @@ def group_rois_by_color(
     masks = build_all_masks(image, _ALL_CHANNELS_ACTIVE)
     groups: Dict[str, List[RoiBox]] = {}
     for roi in rois:
+        if _is_excluded(roi, EXCLUDED_REGIONS):
+            continue
         color, fill_ratio = _classify_with_fill_ratio(masks, roi.x, roi.y, roi.x + roi.width, roi.y + roi.height)
         if color == "unknown" or fill_ratio < min_fill_ratio:
             continue
