@@ -15,6 +15,7 @@ media/
 videos/
 *.mp4
 docs/
+benchmark/frames_review/
 
 # IDE
 .vscode/
