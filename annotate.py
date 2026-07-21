@@ -11,31 +11,25 @@ from typing import Dict, List
 import cv2
 import numpy as np
 
-from color_masks import classify_channel
 from ocr_backend.base import OCRResult
 from config import CHANNEL_DRAW_COLOR
 
 
-def annotate_frame(output: np.ndarray, results: List[OCRResult], masks: Dict[str, np.ndarray]) -> None:
-    """Annotates the output image with OCR results and color mask information.
+def annotate_frame(output: np.ndarray, results: List[OCRResult]) -> None:
+    """Annotates the output image with OCR results.
 
     Args:
         output: The image to annotate (BGR format).
-        results: List of OCR results, each containing a bounding box, text, and confidence score.
-        masks: Dictionary of color masks for different channels (green, yellow, red, white, gray).
+        results: List of OCR results, each containing a bounding box, text,
+            confidence score, and the channel it was classified under (see
+            OCRResult) - already computed by roi_merge.prepare_ocr_rois
+            during ROI merge, not re-derived here.
 
     Returns:
         None. The output image is modified in place.
     """
-    for bbox, text, confidence in results:
+    for bbox, text, confidence, channel in results:
         points = np.array(bbox, dtype=np.int32)
-        # Classify by the box's whole bounding region (majority vote over all
-        # its pixels), not just its center point - a box's exact center often
-        # falls in a background gap between glyphs, which used to misclassify
-        # otherwise-clearly-colored boxes as "unknown" (gray).
-        x1, y1 = int(points[:, 0].min()), int(points[:, 1].min())
-        x2, y2 = int(points[:, 0].max()), int(points[:, 1].max())
-        channel = classify_channel(masks, x1, y1, x2, y2)
         color = CHANNEL_DRAW_COLOR.get(channel, CHANNEL_DRAW_COLOR["unknown"])
 
         cv2.polylines(output, [points], isClosed=True, color=color, thickness=2)

@@ -106,7 +106,12 @@ class PaddleOCRBackend(OCRBackend):
             pass
         return PaddleOCR(lang=lang)
 
-    def infer(self, image: np.ndarray, raw_image: Optional[np.ndarray] = None) -> List[OCRResult]:
+    def infer(
+        self,
+        image: np.ndarray,
+        raw_image: Optional[np.ndarray] = None,
+        masks: Optional[Dict[str, np.ndarray]] = None,
+    ) -> List[OCRResult]:
         measure = self._profiler.measure if self._profiler is not None else (lambda _name: nullcontext())
         # Recognition crops from the original, unmasked frame when given (see
         # OCRBackend.infer's docstring): `image` is the color-masked,
@@ -132,11 +137,12 @@ class PaddleOCRBackend(OCRBackend):
             return []
 
         with measure("ROI Merge"):
-            pairs, passthrough = prepare_ocr_rois(
+            pairs, passthrough, channel_by_index = prepare_ocr_rois(
                 dt_boxes,
                 image,
                 value_area_ratio=self._roi_value_area_ratio,
                 max_match_distance=self._roi_max_match_distance,
+                masks=masks,
             )
 
         if not pairs and not passthrough:
@@ -193,7 +199,8 @@ class PaddleOCRBackend(OCRBackend):
                 texts_by_box_idx[box_idx] = text
                 if confidence >= drop_score:
                     confident_indices.add(box_idx)
-                    parsed.append((dt_boxes[box_idx].tolist(), text, confidence))
+                    channel = channel_by_index.get(box_idx, "unknown")
+                    parsed.append((dt_boxes[box_idx].tolist(), text, confidence, channel))
 
         # A pair only makes it into the final vitals reading if BOTH its label
         # and its value cleared the same confidence bar the visual OCRResult

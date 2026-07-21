@@ -181,7 +181,10 @@ def _tight_bbox_for_color(mask: np.ndarray, x1: int, y1: int, x2: int, y2: int) 
 
 
 def group_rois_by_color(
-    boxes: Sequence[np.ndarray], image: np.ndarray, min_fill_ratio: float = DEFAULT_MIN_FILL_RATIO
+    boxes: Sequence[np.ndarray],
+    image: np.ndarray,
+    min_fill_ratio: float = DEFAULT_MIN_FILL_RATIO,
+    masks: Optional[Dict[str, np.ndarray]] = None,
 ) -> Dict[str, List[RoiBox]]:
     """Rule 1: computes x/y/width/height/area/center_x/center_y for every
     detector box and groups them by HSV color channel - classification votes
@@ -205,12 +208,25 @@ def group_rois_by_color(
     is overwritten in place with that tightened quad, so the caller's later
     recognition crop (which re-indexes the same `boxes` sequence by index)
     picks up the correction too, not just this function's own grouping.
+
+    Args:
+        masks: optional pre-computed {channel: mask} for `image`, from a
+            caller that already built them for something else this frame
+            (e.g. pipeline.py builds them once for annotate.py, then passes
+            the same dict here instead of paying for cv2.cvtColor + 4x
+            cv2.inRange a second time). Recomputed internally (previous
+            behavior, unchanged) if not given. Passing the wrong image's
+            masks in is the caller's mistake to avoid - this function has no
+            way to detect that; see prepare_ocr_rois's docstring for why
+            reusing pipeline.py's own masks here is always exactly equivalent
+            to recomputing them, never merely "close enough".
     """
     rois = [_to_roi_box(i, box) for i, box in enumerate(boxes)]
     if not rois:
         return {}
 
-    masks = build_all_masks(image, _ALL_CHANNELS_ACTIVE)
+    if masks is None:
+        masks = build_all_masks(image, _ALL_CHANNELS_ACTIVE)
     groups: Dict[str, List[RoiBox]] = {}
     for roi in rois:
         if _is_excluded(roi, EXCLUDED_REGIONS):
@@ -386,7 +402,8 @@ def prepare_ocr_rois(
     value_area_ratio: float = DEFAULT_VALUE_AREA_RATIO,
     max_match_distance: Optional[float] = DEFAULT_MAX_MATCH_DISTANCE,
     cluster_distance: float = DEFAULT_CLUSTER_DISTANCE,
-) -> Tuple[List[Tuple[int, int]], List[int]]:
+    masks: Optional[Dict[str, np.ndarray]] = None,
+) -> Tuple[List[Tuple[int, int]], List[int], Dict[int, str]]:
     """Entry point: group_rois_by_color -> _cluster_by_proximity ->
     classify_value_label_rois -> match_labels_with_values, per color group,
     per spatial cluster within that color group.
@@ -398,9 +415,22 @@ def prepare_ocr_rois(
             classify each box's color - not modified).
         value_area_ratio / max_match_distance / cluster_distance: see the
             module-level DEFAULT_* constants above.
+        masks: optional pre-computed {channel: mask} for `image`, forwarded
+            to group_rois_by_color to skip its internal cv2.cvtColor + 4x
+            cv2.inRange recomputation. Safe to reuse pipeline.py's own masks
+            here (built for annotate.py from the *raw* frame, not `image` -
+            see color_masks.build_combined_mask's docstring for why the two
+            are pixel-identical anyway): `image` is `frame` AND-ed with the
+            OR of all active per-channel masks, so at every pixel `image`
+            kept, its color is unchanged from `frame`, and at every pixel
+            `image` zeroed out, no active channel's inRange could have
+            matched there in the first place (that's exactly why it got
+            zeroed) - re-testing inRange against a zeroed (0,0,0) pixel and
+            against `frame`'s original pixel there both only ever say "no
+            match", so the two mask sets can never disagree.
 
     Returns:
-        (pairs, passthrough) where:
+        (pairs, passthrough, channel_by_index) where:
           - pairs: a flat list of (label_box_index, value_box_index) -
             positions into the original `boxes` sequence.
           - passthrough: box indices that never made it into a matched pair -
@@ -425,10 +455,19 @@ def prepare_ocr_rois(
     Only boxes appearing in `pairs` or `passthrough` are worth cropping and
     recognizing; everything else was the wrong color (or too thin a fill
     ratio to be real text - see group_rois_by_color).
+
+    `channel_by_index` is exactly what group_rois_by_color already computed
+    internally to do the pairing above - exposing it here lets a caller (see
+    ocr_backend/paddle_backend.py) attach each recognized box's channel to
+    its OCRResult directly, instead of annotate.py re-deriving the same
+    classification a second time via color_masks.classify_channel.
     """
     pairs: List[Tuple[int, int]] = []
     passthrough: List[int] = []
-    for color_rois in group_rois_by_color(boxes, image).values():
+    channel_by_index: Dict[int, str] = {}
+    for color, color_rois in group_rois_by_color(boxes, image, masks=masks).items():
+        for roi in color_rois:
+            channel_by_index[roi.index] = color
         for cluster_rois in _cluster_by_proximity(color_rois, cluster_distance):
             values, labels = classify_value_label_rois(cluster_rois, value_area_ratio)
             if not values:
@@ -438,7 +477,7 @@ def prepare_ocr_rois(
             pairs.extend((label.index, value.index) for label, value in matched)
             matched_indices = {label.index for label, _ in matched} | {value.index for _, value in matched}
             passthrough.extend(r.index for r in cluster_rois if r.index not in matched_indices)
-    return pairs, passthrough
+    return pairs, passthrough, channel_by_index
 
 
 def build_label_value_output(pairs: Sequence[Tuple[int, int]], texts: Mapping[int, str]) -> Dict[str, str]:

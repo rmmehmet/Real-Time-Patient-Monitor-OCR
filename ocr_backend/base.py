@@ -17,7 +17,7 @@ New backends can be added by following these steps:
 """
 
 from abc import ABC, abstractmethod
-from typing import List, Optional, Tuple, TYPE_CHECKING
+from typing import Dict, List, Optional, Tuple, TYPE_CHECKING
 
 import numpy as np
 
@@ -26,8 +26,13 @@ if TYPE_CHECKING:
 
 # bbox: [[x1,y1],[x2,y2],[x3,y3],[x4,y4]]
 BBox = List[List[float]]
-# (bbox, text, confidence)
-OCRResult = Tuple[BBox, str, float]
+# (bbox, text, confidence, channel) - channel is whichever color group this
+# box was classified under ("green"/"yellow"/"white"/"red"/"unknown"), from
+# roi_merge.prepare_ocr_rois's own classification pass (see
+# PaddleOCRBackend.infer) - annotate.py uses it directly instead of
+# re-deriving the same classification a second time via
+# color_masks.classify_channel.
+OCRResult = Tuple[BBox, str, float, str]
 
 
 class OCRBackend(ABC):
@@ -35,7 +40,12 @@ class OCRBackend(ABC):
     implement this interface."""
 
     @abstractmethod
-    def infer(self, image: np.ndarray, raw_image: Optional[np.ndarray] = None) -> List[OCRResult]:
+    def infer(
+        self,
+        image: np.ndarray,
+        raw_image: Optional[np.ndarray] = None,
+        masks: Optional[Dict[str, np.ndarray]] = None,
+    ) -> List[OCRResult]:
         """This method performs OCR inference on the provided image and returns
         a list of OCR results.
 
@@ -49,6 +59,15 @@ class OCRBackend(ABC):
                 subscript digit next to full-height letters), which detection
                 tolerates fine but recognition doesn't. Falls back to `image`
                 if not given.
+            masks: Optional pre-computed {channel: mask} for `image` (see
+                color_masks.build_all_masks), from a caller that already built
+                them for something else this frame (pipeline.py builds them
+                for annotate.py, then passes the same dict here). Purely a
+                performance hint to skip re-deriving them internally (e.g.
+                PaddleOCRBackend forwards this straight to
+                roi_merge.prepare_ocr_rois) - a backend that has no use for
+                them (or doesn't do ROI-merge-style color classification at
+                all) is free to ignore this parameter entirely.
 
         Returns:
             [(bbox, text, confidence), ...] list. An empty list is returned if no

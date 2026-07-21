@@ -22,6 +22,7 @@ import time
 import cv2
 
 from config import OCRConfig, ACTIVE_CHANNELS_DEFAULT, KEY_TO_CHANNEL
+from frame_prefetcher import FramePrefetcher
 from ocr_backend import get_backend
 from pipeline import OCRPipeline
 from profiler import FrameProfiler
@@ -98,18 +99,33 @@ def main() -> None:
             fourcc = cv2.VideoWriter_fourcc(*"mp4v")
             writer = cv2.VideoWriter(config.save_output_path, fourcc, video.fps or 25.0, (w, h))
 
+        # Reads ahead + builds HSV masks on a background thread, one frame at
+        # a time, so that CPU work for frame N+1 overlaps with frame N's
+        # GPU-bound OCR inference instead of the two running strictly back
+        # to back (see frame_prefetcher.py's module docstring - confirmed by
+        # profiling that main()'s loop was previously fully sequential, GPU
+        # idle during every CPU stage and vice versa). `lambda: paused`
+        # always reads the *current* value of the outer `paused` variable
+        # (Python closures capture the variable, not its value at lambda-
+        # creation time), so the prefetcher's own read-loop mirrors the exact
+        # same "don't read while paused" behavior main() had before.
+        prefetcher = FramePrefetcher(video, active_channels, is_paused=lambda: paused).start()
+        masks = None
+        combined = None
+
         try:
             while True:
                 if not paused:
                     with profiler.measure("Frame Capture"):
-                        ok, frame = video.read()
-                    if not ok:
+                        item = prefetcher.get()
+                    if item is None:
                         print("Video finished or camera disconnected.")
                         break
+                    frame, masks, combined = item
                     frame_index += 1
 
                 if not paused and frame_index % config.process_every_n_frames == 0:
-                    output, _ = pipeline.process_frame(frame, active_channels, profiler)
+                    output, _ = pipeline.process_frame(frame, active_channels, profiler, masks=masks, combined=combined)
                 else:
                     output = frame.copy()
 
@@ -144,6 +160,7 @@ def main() -> None:
                         channel = KEY_TO_CHANNEL[key]
                         active_channels[channel] = not active_channels[channel]
         finally:
+            prefetcher.stop()
             if writer is not None:
                 writer.release()
             if config.display:

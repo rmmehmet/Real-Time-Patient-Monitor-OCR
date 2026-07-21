@@ -4,6 +4,16 @@ numpy
 paddlepaddle        # : paddlepaddle for GPU: paddle-gpu
 paddleocr
 
+# GPU (paddlepaddle-gpu) only: paddlepaddle-gpu 3.2.0's own PyPI metadata pins
+# nvidia-cudnn-cu12==9.5.1.17, but its actual compiled runtime expects 9.9.x -
+# `pip install -r requirements.txt` alone will pull the (mismatched) pinned
+# 9.5.1.17 and print "Please NOTE: ... may cause serious incompatible bug" on
+# every run. Install this AFTER paddlepaddle-gpu, overriding that stale pin:
+#     pip install "nvidia-cudnn-cu12==9.9.0.52"
+# Confirmed on real hardware (RTX 3050): warning disappears, a GPU tensor op
+# still runs fine, and benchmark/value_benchmark.py's accuracy is unchanged.
+
+
 # benchmark/ only (label_metrics.py fuzzy matching + result table rendering)
 rapidfuzz
 pandas
