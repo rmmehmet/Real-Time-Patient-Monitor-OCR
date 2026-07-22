@@ -57,6 +57,14 @@ DEFAULT_CLUSTER_DISTANCE = 220.0      # kural 0 (bolunmeden ONCE): ayni renkteki
                                        # etiket/deger + awRR etiket/deger + CO2 dalga formu eksen sayilari, hepsi
                                        # beyaz) kapsayabiliyor - kumeleme yapilmadan tek bir global alan-sicramasi
                                        # bu alanlardan bazilarini yanlislikla birbirine karistirip sessizce dusurebiliyor.
+ABOVE_LABEL_PENALTY = 220.0           # match_labels_with_values (kural 3): value kutusu kendi label'inin USTUNDEYSE
+                                       # (value.center_y < label.center_y) mesafeye eklenen sabit ceza - bkz. o
+                                       # fonksiyonun guncellenmis docstring'i (dikey olarak ust uste dizilmis iki
+                                       # komsu alanin, orn. etCO2/awRR, deger kutusu ikisine de esit mesafedeyken
+                                       # capraz eslesmeyi onluyor). DEFAULT_CLUSTER_DISTANCE ile ayni buyuklukte -
+                                       # gercek footage'daki tipik kume-ici mesafelerin (max ~220px) tamamindan
+                                       # daha buyuk bir ceza, boylece "yanlis yon" bir aday sadece BASKA HICBIR
+                                       # aday yokken kazanabilir.
 
 # Monitor-yerlesimine ozel sabit disleme bolgeleri (x1, y1, x2, y2, capture
 # cozunurlugunde) - color_masks.py'deki HSV sabitleri gibi, kural 0-3
@@ -310,7 +318,22 @@ def match_labels_with_values(
     max_distance: Optional[float] = DEFAULT_MAX_MATCH_DISTANCE,
 ) -> List[Tuple[RoiBox, RoiBox]]:
     """Her label'i, merkez-merkez Oklid mesafesine gore en yakin value ile
-    esleştirir - greedy ve bire-bir (bir value iki kez kullanilmaz)."""
+    esleştirir - greedy ve bire-bir (bir value iki kez kullanilmaz).
+
+    ABOVE_LABEL_PENALTY: gercek footage'da dogrulanan TUM eslesen ciftlerde
+    (Tperi, Pulse, SpO2, HR, etCO2, awRR) value HER ZAMAN kendi label'inin
+    ALTINDA render ediliyor (value.center_y > label.center_y) - hicbir
+    dogru cift bunun tersini gostermedi. Bu, dikey olarak ust uste dizilmis
+    iki komsu alanin (orn. etCO2 ustte, awRR altta) deger kutularindan biri
+    HER IKI label'e de ESIT/YAKIN mesafedeyken capraz eslesmeyi onluyor -
+    gercek footage'da dogrulandi: etCO2'nin degeri (91px) hem etCO2'ye hem
+    awRR'ye (ayni 91px) esit mesafedeydi; ceza olmadan greedy algoritma bu
+    degeri awRR'ye kaptiriyor, etCO2 de geriye kalan cok daha uzak (211px)
+    - ve YANLIS - bir degerle (awRR'nin kendi degeriyle) eslesiyordu. Ceza
+    kucuk bir sabit (DEFAULT_CLUSTER_DISTANCE ile ayni buyuklukte) - zaten
+    acik farkla en yakin olan dogru eslesmeleri degistirmiyor, sadece esit/
+    yakin-mesafeli belirsizlik durumunda doğru yonu tercih ettiriyor.
+    """
     if not labels or not values:
         return []
 
@@ -318,6 +341,8 @@ def match_labels_with_values(
     for li, label in enumerate(labels):
         for vi, value in enumerate(values):
             distance = math.hypot(label.center_x - value.center_x, label.center_y - value.center_y)
+            if value.center_y < label.center_y:
+                distance += ABOVE_LABEL_PENALTY
             if max_distance is None or distance <= max_distance:
                 candidates.append((distance, li, vi))
     candidates.sort(key=lambda c: c[0])

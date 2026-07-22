@@ -476,6 +476,51 @@ tek bir modül-seviyesi `threading.Lock()` ile sarmalamak en basit geri-dönüş
 - bu, paralellik faydasını feda eder ama pipeline yapısını (ve mevcut
 doğruluğu) korur, mimariyi değiştirmez.
 
+## Düzeltme geçmişi (2026-07-22, etCO2/awRR çapraz eşleşme düzeltmesi)
+
+Kartta gözlemlenen "etCO2'nin son hanesi bazen 7 gibi görünüyor / doğrudan
+etCO olarak alınıyor" şikayeti araştırıldı. Kök neden, karakter tanımayla
+İLGİSİZ çıktı - `roi_merge.py::match_labels_with_values`'un en-yakın-komşu
+eşleştirmesinde bir belirsizlik: etCO2 (üstte) ve awRR (altta) dikey olarak
+üst üste dizili iki alan, ve bazı karelerde etCO2'nin kendi değer kutusu
+HER İKİ etikete de (etCO2 ve awRR) TAM OLARAK eşit mesafede duruyor (t=300s'de
+doğrulandı: ikisine de 91.35px). Ceza olmadan greedy algoritma bu değeri
+awRR'ye kaptırıyor, etCO2 de geriye kalan çok daha uzak (211px) ve YANLIŞ
+bir değerle (awRR'nin kendi sabit "16" okumasıyla) eşleşiyor - "etCO2: 16"
+gibi fizyolojik olarak imkansız, video boyunca sabit kalan bir değer olarak
+görünüyor. **Hem Paddle-native hem ONNX'te birebir aynı şekilde oluşuyor** -
+recognition modeliyle hiç ilgisi yok, saf geometrik/algoritmik bir hata.
+
+**Düzeltme:** `match_labels_with_values`'a `ABOVE_LABEL_PENALTY` (220px,
+`DEFAULT_CLUSTER_DISTANCE` ile aynı büyüklükte) eklendi - gerçek footage'da
+doğrulanan TÜM doğru eşleşen çiftlerde (Tperi, Pulse, SpO2, HR, etCO2, awRR)
+değerin HER ZAMAN kendi etiketinin ALTINDA render edildiği gözlemine
+dayanıyor. Bir değer kutusu kendi etiketinin ÜSTÜNDEYSE mesafeye bu ceza
+ekleniyor - bu, zaten açık farkla en yakın olan DOĞRU eşleşmeleri hiç
+etkilemiyor, sadece eşit/yakın-mesafeli belirsizlik durumunda doğru yönü
+tercih ettiriyor.
+
+**Tam-video benchmark sonucu (664 kare) - net iyileşme, hiçbir alan
+bozulmadı:**
+
+| Alan | Düzeltme öncesi (544×960) | Düzeltme sonrası |
+|---|---|---|
+| awRR | 83.2% | **99.4%** (+16.2pp) |
+| etCO2 | 74.3% | **80.0%** (+5.7pp) |
+| Tperi | 90.7% | 90.7% (değişmedi) |
+| Pulse | 92.3% | 92.3% (değişmedi) |
+| HR | 51.8% | 51.8% (değişmedi) |
+| NBP | 97.0% | 97.0% (değişmedi) |
+| SpO2 | 0.0% | 0.0% (değişmedi - ayrı, yapısal bir sorun, bkz. yukarıdaki notlar) |
+| **Toplam (7 alan)** | %69.20 | **%72.39** (+3.19pp) |
+
+**Not:** Ana projenin `../roi_merge.py`'si bu fonksiyonun BİREBİR AYNISINI
+içeriyor - aynı çapraz-eşleşme hatası muhtemelen PC/PaddleOCR tarafında da
+var (PC'nin kendi etCO2 doğruluğu zaten düşüktü, %53.7 - bkz.
+`../benchmark/value_report.csv`). Bu turda SADECE `rk3576_deploy/roi_merge.py`
+düzeltildi (bu oturumun odağı); ana projeye aynı düzeltmeyi taşımak ayrı bir
+karar - istenirse yapılabilir.
+
 ## Dikkat edilmesi gerekenler
 
 - **`--engine board` seçilmeli** — `onnx` ve `rknn-sim` modları sadece WSL/PC tarafında simülasyon için, kartta çalışmaz (rknn-toolkit2 yok, sadece rknn-toolkit-lite2/`rknnlite` var).
