@@ -510,13 +510,26 @@ exact HSV range of the text you're missing and update the corresponding `*_LOW`/
 `rk3576_deploy/` contains the full RKNN conversion and on-device inference path: ONNX export,
 RKNN-toolkit2 conversion, a simulator engine for testing off-board, and a `board` engine that loads
 `.rknn` models directly through `rknnlite.api.RKNNLite`. See `rk3576_deploy/README.md` for
-conversion steps and board-specific usage. This path has its own self-contained copy of the HSV
+conversion steps, model provenance, benchmark numbers, and board-specific usage — it has its own
+detailed changelog covering everything below. This path has its own self-contained copy of the HSV
 masking, ROI Merge (label/value matching, including the proximity-clustering step above), and
 per-stage profiling logic — importing nothing from the parent directory, so the folder can be
-copied onto the board on its own. **Not currently in sync**: the newer `roi_merge.py` fixes above
-(`EXCLUDED_REGIONS`, `_tight_bbox_for_color`, `_normalize_label_text`, `clean_nbp_text`/
-`extract_nbp_reading`) and the `det_db_unclip_ratio` detection-stability tuning haven't been ported
-to `rk3576_deploy/`'s copies yet.
+copied onto the board on its own.
+
+**In sync as of 2026-07-22** (was previously stale - see `rk3576_deploy/README.md`'s changelog for
+the full history): `roi_merge.py`'s fixes (`EXCLUDED_REGIONS`, `_tight_bbox_for_color`,
+`_normalize_label_text`, `clean_nbp_text`/`extract_nbp_reading`) and `det_db_unclip_ratio` are
+ported and match this repo's copies; `hsv_mask.py` also picked up the mask-stabilization
+morphological close that `color_masks.py::build_combined_mask` already had (it was missing there,
+causing thin-glyph label misreads like "Pulse" → "Pu se" until fixed). Beyond parity, the RK3576
+path now has FPS optimizations with no counterpart here (they only make sense for the RKNN/NPU
+runtime, not the PaddleOCR/GPU one): NHWC-native tensor layout, recognition batching at a fixed
+RKNN batch size, a detection canvas sized to this footage's actual aspect ratio instead of a
+wasteful square letterbox, RK3576 multi-core NPU (`--core`), and pipeline parallelism (Detection
+and Recognition on separate threads, overlapping frame N+1's Detection with frame N's Recognition).
+The recognition model's `.rknn` is no longer built from this repo's own `paddle2onnx` export either
+— see `rk3576_deploy/README.md` for why (a real, unexplained numeric drift in that export path) and
+which external ONNX source it uses instead.
 
 ---
 

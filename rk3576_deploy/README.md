@@ -4,9 +4,13 @@ Bu klasör, RK3576 kartına atıp orada deneyeceğin her şeyi içeriyor. WSL'de
 modeller ve gerçek monitör videosuyla test edilmiş HSV+OCR script'i burada.
 
 Ana projedeki (`../`) HSV renk maskeleme, ROI Merge (label/value eşleştirme) ve detaylı
-profiling mantığı bu klasöre de taşındı - model preprocessing/postprocessing'e
-(`pp_ocr_pre_post.py`) ve motor sınıflarına (`engines.py`) hiç dokunulmadan, sadece
-HSV/ROI-Merge/profiling katmanında.
+profiling mantığı bu klasöre de taşındı. **2026-07-22 güncellemesi:** `pp_ocr_pre_post.py`
+ve `engines.py` artık "hiç dokunulmayan" dosyalar değil - performans fazında ikisi de
+(NHWC tensor düzeni, detection canvas boyutu, recognition batch boyutu, NPU core_mask,
+pipeline parallelism) dikkatle, her adımda WSL'de sayısal doğrulanarak değiştirildi;
+HSV/ROI Merge/OCR-sonuç-birleştirme ALGORİTMALARI hiç değişmedi (sadece bu iki dosyanın
+tensor-düzeni/runtime/threading tarafı) - detaylar için aşağıdaki değişiklik geçmişi
+bölümlerine bakın.
 
 ## İçerik
 
@@ -15,12 +19,12 @@ HSV/ROI-Merge/profiling katmanında.
 | `models/det_pp_en.rknn` | Detection modeli (`en_PP-OCRv3_det_infer` - PC'nin `lang="en"` ile kullandığı AYNI checkpoint, PaddleOCR'da "en" için v4 detection modeli yayınlanmadığı için v3, FP16, sabit **1×3×544×960** giriş - 2026-07-22 performans fazında 960×960'dan küçültüldü, letterbox israfını azaltmak için, bkz. aşağıdaki "performans fazı" değişiklik geçmişi) - kendi `model_conversion/paddle_to_onnx.py`+`onnx_to_rknn.py` zincirimizle export edildi, Paddle-native ile karşılaştırıldığında max fark 5.05e-5 |
 | `models/rec_pp_en.rknn` | Recognition modeli (`en_PP-OCRv4_rec_infer` - PC ile AYNI checkpoint, FP16, sabit **8**×3×48×320 giriş - batch=8, performans fazında geri alındı). **Kaynak: `deepghs/paddleocr` HuggingFace reposundaki hazır `.onnx`** (`rec/en_PP-OCRv4_rec/model.onnx`), kendi `paddle2onnx` export'umuz DEĞİL - bkz. "2026-07-22" değişiklik geçmişi: kendi export'umuzda gerçek, kaynağı tam tespit edilemeyen bir sayısal sapma vardı (Paddle-native ile karşılaştırıldığında bazı karakterlerde güven skoru 0.99→0.5 civarına düşüyordu), bu hazır model ise Paddle-native ile 1.14e-5 farkla (makine hassasiyetinde) eşleşiyor - batch=8'e yeniden export edildikten sonra da 57/57 kutuda birebir aynı metni üretmeye devam ettiği doğrulandı |
 | `models/en_dict.txt` | Recognition karakter sözlüğü (CTC decode için gerekli - PaddleOCR'ın kendi `ppocr/utils/en_dict.txt`'i, `rec_pp_en.rknn` ile AYNI checkpoint'in sözlüğü - `deepghs/paddleocr`'ın kendi `dict.txt`'i ile bayt-bayt özdeş olduğu doğrulandı; `load_char_dict()` PaddleOCR'ın `use_space_char=True` davranışını taklit edip sona bir boşluk karakteri ekler, bkz. `infer_hsv_onnx_video.py`) |
-| `pp_ocr_pre_post.py` | Preprocessing/postprocessing fonksiyonları (export sırasında kullanılanla BİREBİR aynı olmalı — değiştirme) |
-| `hsv_mask.py` | HSV renk maskeleme (ana projenin `color_masks.py`'siyle aynı eşikler: green/yellow/white/red) |
+| `pp_ocr_pre_post.py` | Preprocessing/postprocessing fonksiyonları - SAYISAL mantık (resize oranları, DB eşikleri, normalize formülü) export sırasında kullanılanla BİREBİR aynı olmalı. 2026-07-22'de tensor DÜZENİ (NCHW→NHWC), `DET_INPUT_SHAPE` (960×960→544×960) ve bellek-tekrar-kullanım optimizasyonları eklendi - her biri WSL'de sayısal doğrulandı, bkz. aşağıdaki değişiklik geçmişi |
+| `hsv_mask.py` | HSV renk maskeleme (ana projenin `color_masks.py`'siyle aynı eşikler: green/yellow/white/red). 2026-07-22'de eksik olan maske-stabilizasyon (morfolojik close) adımı eklendi - bkz. değişiklik geçmişi |
 | `roi_merge.py` | Label/value eşleştirme + konumsal kümeleme (ana projenin `roi_merge.py`'siyle birebir aynı mantık) - detection'ın bulduğu ~50-60 kutuyu recognition'a gitmeden önce ~5-15'e indirger |
-| `profiler.py` | Ana projedeki `profiler.py` ile birebir aynı (`FrameProfiler`) - değişiklik yok |
-| `engines.py` | Motor sınıfları — `OnnxEngine` / `RknnSimEngine` / `BoardEngine` (`build_engine()` ile seçilir) |
-| `infer_hsv_onnx_video.py` | Giriş noktası — CLI + video döngüsü, yukarıdaki modülleri birleştirir |
+| `profiler.py` | Ana projedeki `profiler.py` ile birebir aynı (`FrameProfiler`) - değişiklik yok. `infer_hsv_onnx_video.py` artık bunun İKİ AYRI örneğini kullanıyor (üretici/tüketici thread'leri için, bkz. pipeline parallelism değişiklik geçmişi) |
+| `engines.py` | Motor sınıfları — `OnnxEngine` / `RknnSimEngine` / `BoardEngine` (`build_engine()` ile seçilir). 2026-07-22'de `data_format="nhwc"`, batch=8, ve genişletilmiş `core_mask` desteği eklendi - bkz. değişiklik geçmişi |
+| `infer_hsv_onnx_video.py` | Giriş noktası — CLI + video döngüsü, yukarıdaki modülleri birleştirir. 2026-07-22'de `process_frame()` `detect_and_crop()`+`recognize_and_merge()`'e bölündü, `main()` artık Detection/Recognition için ayrı thread'ler kullanıyor (pipeline parallelism) - bkz. değişiklik geçmişi. `benchmark_board.py` bundan ETKİLENMEDİ |
 | `MH Vitals.mp4` | Ana projedeki sample video'nun bir kopyası (MD5 doğrulandı - birebir aynı dosya) - `ground_truth.csv` bu videoya göre hazırlandı |
 | `ground_truth.csv` | **(2026-07-21 güncellendi)** `../benchmark/ground_truth_manual.csv` ile BİREBİR AYNI dosya - saniyede bir, görsel olarak elle doğrulanmış 7 alan (`NBP/Pulse/awRR/etCO2/SpO2/HR/Tperi`, `NBP` tek `"141/85 (104)"` string'i). Eski 10-saniyede-bir örneklenen, `imCO2`/`NBP_sys`/`NBP_dia`/`NBP_map` içeren 9 alanlık sürümün yerini aldı |
 | `compare_utils.py` | **(2026-07-21 güncellendi)** `../benchmark/value_metrics.py` ile BİREBİR AYNI mantık (Correct/Wrong/Missed/FalsePositive, Accuracy/MissRate/FPRate) - artık bulanık (difflib) etiket eşlemesine gerek yok, çünkü `vitals` sözlüğü zaten canonical alan adıyla aranıyor (ana projenin `ocr_backend/paddle_backend.py`'siyle aynı yaklaşım) |
@@ -476,7 +480,9 @@ doğruluğu) korur, mimariyi değiştirmez.
 
 - **`--engine board` seçilmeli** — `onnx` ve `rknn-sim` modları sadece WSL/PC tarafında simülasyon için, kartta çalışmaz (rknn-toolkit2 yok, sadece rknn-toolkit-lite2/`rknnlite` var).
 - Modeller **quantize edilmemiş (FP16)** — INT8 kalibrasyonu yapılmadı, bu yüzden ek bir kalibrasyon seti/dataset.txt gerekmiyor.
-- `pp_ocr_pre_post.py`'nin preprocessing SAYILARI (letterbox 960×960, mean/std, resize oranları) export sırasında kullanılanla birebir aynı kalmalı.
+- `pp_ocr_pre_post.py`'nin preprocessing SAYILARI (letterbox **544×960** - 2026-07-22'de 960×960'dan küçültüldü, bkz. değişiklik geçmişi -, mean/std, resize oranları) export sırasında kullanılanla birebir aynı kalmalı.
 - HSV renk eşikleri (green/yellow/white/red) script içinde ana projenin `color_masks.py` ile aynı sabit değerler — monitörün gerçek renkleri farklıysa `../hsv-find.py` ile yeniden ayarlanabilir.
 - `roi_merge.py`'deki `DEFAULT_VALUE_AREA_RATIO`/`DEFAULT_MAX_MATCH_DISTANCE`/`DEFAULT_MIN_FILL_RATIO`/`DEFAULT_CLUSTER_DISTANCE` da HSV eşikleri gibi sezgisel varsayılanlar — farklı bir monitör yerleşiminde eşleşmeler yanlış görünüyorsa yeniden ayarlanması gerekebilir (bkz. ana projedeki `roi_merge.py`'nin aynı notu).
 - `REC_BATCH_SIZE` (`infer_hsv_onnx_video.py`) modelin gerçek export batch boyutuyla (`--rec-batch`) BİREBİR aynı olmalı, aksi halde RKNN shape hatası verir.
+- `--core 0_1_2` kartta `init_runtime basarisiz` hatasıyla başarısız olursa, RK3576'nın gerçekten sadece 2 fiziksel NPU çekirdeğine sahip olduğunun kanıtıdır - `0_1`'de kal (bkz. "core_mask netleştirme" değişiklik geçmişi).
+- Pipeline artık 2 thread'li (Detection üretici, Recognition tüketici) - `rknnlite`'ın iki ayrı `RKNNLite` nesnesine gerçekten eş zamanlı `inference()` çağrılarına güvenli olup olmadığı SADECE kartta doğrulanabildi (WSL simülatörü farklı bir C-uzantısı kullanıyor). Çökme/donma/doğruluk düşüşü görülürse `engines.py::BoardEngine.run_det`/`run_rec` çağrılarını tek bir `threading.Lock()` ile sarmalamak geri-dönüş - bkz. "pipeline parallelism" değişiklik geçmişi.
