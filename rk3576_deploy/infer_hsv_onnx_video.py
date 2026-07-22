@@ -94,7 +94,7 @@ from roi_merge import build_label_value_output, clean_nbp_text, extract_nbp_read
 from pp_ocr_pre_post import (
     det_preprocess, det_postprocess,
     rec_preprocess, ctc_greedy_decode,
-    get_rotate_crop_image,
+    get_rotate_crop_image, REC_INPUT_SHAPE,
 )
 
 ACTIVE_CHANNELS_DEFAULT = {"green": True, "yellow": True, "white": True, "red": True}
@@ -144,20 +144,32 @@ def recognize_batched(engine, char_dict, crops, profiler):
     TEK bir olcum.
     Recognition Decode: hala her GERCEK ROI icin AYRI AYRI olculur (dummy
     satirlar hic decode edilmez).
+
+    2026-07-22 perf pass: eskiden her kirpma kendi (1,H,W,3) array'ine
+    onislenip bir listeye ekleniyor, sonra np.concatenate TUM 8 array'i
+    TEKRAR (ikinci kez) kopyalayarak tek batch tensorune birlestiriyordu.
+    Artik rec_preprocess() sonucunu DOGRUDAN paylasilan batch_input'un kendi
+    dilimine yaziyor (out= parametresi) - concatenate'in o ikinci tam-kopyasi
+    tamamen eleniyor. batch_input REC_BATCH_SIZE'lik sabit boyutuyla (recognize_
+    batched() cagrisi basina) BIR KEZ allocate ediliyor; eksik kalan son
+    parcada (chunk REC_BATCH_SIZE'dan kucukse) tum buffer sifirlaniyor ki
+    onceki dolu parcadan kalan satirlar dummy-dolgu olarak sizmasin -
+    rec_preprocess'in kendi ic tail-temizlemesi (bkz. o fonksiyonun docstring'i)
+    ayrica her YAZILAN slot'un kendi icindeki eski genis-kirpma artiklarini da
+    temizliyor.
     """
     results = [None] * len(crops)
+    imgH, imgW = REC_INPUT_SHAPE
+    batch_input = np.zeros((REC_BATCH_SIZE, imgH, imgW, 3), dtype=np.float32)
     for start in range(0, len(crops), REC_BATCH_SIZE):
         chunk = crops[start:start + REC_BATCH_SIZE]
 
-        prepped = []
-        for crop in chunk:
-            with profiler.measure_roi("Recognition Preprocess"):
-                prepped.append(rec_preprocess(crop))
+        if len(chunk) < REC_BATCH_SIZE:
+            batch_input[:] = 0  # eksik parca: onceki turdan kalan dolu satirlari dummy'ye don
 
-        pad_count = REC_BATCH_SIZE - len(chunk)
-        if pad_count:
-            prepped.extend(np.zeros_like(prepped[0]) for _ in range(pad_count))
-        batch_input = np.concatenate(prepped, axis=0)  # (REC_BATCH_SIZE, 3, 48, 320)
+        for i, crop in enumerate(chunk):
+            with profiler.measure_roi("Recognition Preprocess"):
+                rec_preprocess(crop, out=batch_input[i:i + 1])
 
         with profiler.measure_roi("Recognition Inference"):
             batch_output = engine.run_rec(batch_input)  # (REC_BATCH_SIZE, T, C)

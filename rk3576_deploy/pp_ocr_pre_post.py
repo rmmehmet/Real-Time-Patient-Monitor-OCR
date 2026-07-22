@@ -36,6 +36,16 @@ REC_INPUT_SHAPE = (48, 320)   # (H, W) - Const dimensions for RKNN deployment (l
 DET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)  # BGR channel order (PaddleOCR uses BGR, not RGB)
 DET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
 
+# Precomputed so det_preprocess can do (canvas * DET_SCALE - DET_SHIFT) in one
+# pass instead of the original (canvas/255 - DET_MEAN)/DET_STD in three passes -
+# same real-number formula (canvas/(255*STD) - MEAN/STD == canvas*(1/(255*STD)) - MEAN/STD),
+# just fewer full-array elementwise ops. Float32 reordering introduces only
+# ~1e-7-level rounding noise, far below anything that could flip a DB
+# threshold decision (measured drift needed for that was >=1e-3, see
+# DB_UNCLIP_RATIO's note above).
+DET_SCALE = (1.0 / (255.0 * DET_STD)).astype(np.float32)
+DET_SHIFT = (DET_MEAN / DET_STD).astype(np.float32)
+
 # PaddleOCR CLI defaults (det_db_thresh / det_db_box_thresh / det_db_unclip_ratio)
 DB_THRESH = 0.3
 DB_BOX_THRESH = 0.6
@@ -67,6 +77,19 @@ DB_MIN_SIZE = 3
 # `resize_w` region containing the actual content (the padded area is
 # completely excluded); this ensures the mathematical result matches the
 # original PaddleOCR mapping exactly.
+#
+# _det_canvas/_det_last_resize: module-level reusable buffer (2026-07-22 perf
+# pass). For a fixed video/camera resolution, resize_h/resize_w are IDENTICAL
+# every frame, so the black letterbox padding never actually needs re-zeroing
+# after the first frame - only the [:resize_h, :resize_w] region ever gets
+# overwritten, and it always gets overwritten before det_preprocess reads it
+# back out. Re-allocating (and zero-filling) an 11 MB uint8 array every single
+# frame was pure waste; this only re-zeros if resize_h/resize_w actually
+# change (e.g. the video source's own resolution changes mid-run).
+_det_canvas = None
+_det_last_resize = None
+
+
 def det_preprocess(img_bgr: np.ndarray):
     """PaddleOCR DetResizeForTest + letterbox padding for RKNN deployment.
     The original DetResizeForTest resizes the image while preserving the aspect
@@ -92,11 +115,18 @@ def det_preprocess(img_bgr: np.ndarray):
 
     resized = cv2.resize(img_bgr, (resize_w, resize_h), interpolation=cv2.INTER_LINEAR)
 
-    canvas = np.zeros((canvas_h, canvas_w, 3), dtype=np.uint8)
-    canvas[:resize_h, :resize_w, :] = resized
+    global _det_canvas, _det_last_resize
+    if _det_canvas is None:
+        _det_canvas = np.zeros((canvas_h, canvas_w, 3), dtype=np.uint8)
+    elif (resize_h, resize_w) != _det_last_resize:
+        _det_canvas[:] = 0  # letterbox boyutu degisti (video kaynagi degisti) - eski icerik temizlenmeli
+    _det_last_resize = (resize_h, resize_w)
+    _det_canvas[:resize_h, :resize_w, :] = resized
 
-    img = canvas.astype(np.float32) / 255.0
-    img = (img - DET_MEAN) / DET_STD  # BGR channel order (PaddleOCR uses BGR, not RGB)
+    # Fused normalize (bkz. DET_SCALE/DET_SHIFT'in yukaridaki notu): tek
+    # carpma-cikarma gecisi, eskiden 3 ayri tam-array gecisiydi (astype/255,
+    # -MEAN, /STD). BGR channel order (PaddleOCR uses BGR, not RGB).
+    img = _det_canvas.astype(np.float32) * DET_SCALE - DET_SHIFT
     # NHWC, not NCHW: RKNN's NPU executes convolutions natively in NHWC - feeding
     # NCHW makes rknn-toolkit2 insert a per-call CPU-side transpose before every
     # inference (the "input need NHWC data format, but NCHW set" warning).
@@ -106,6 +136,8 @@ def det_preprocess(img_bgr: np.ndarray):
     # bit-identical output (max diff 0.0) - this is a memory-layout hint, not a
     # numeric change, so det_postprocess's math below is untouched.
     img = np.expand_dims(img, 0)      # NHWC (canvas is already HWC)
+    # ascontiguousarray: verified a no-op here (img is already C-contiguous
+    # after the ops above) - kept as a cheap safety net, not a real copy.
     img = np.ascontiguousarray(img, dtype=np.float32)
 
     meta = {"src_h": h0, "src_w": w0, "resize_h": resize_h, "resize_w": resize_w}
@@ -325,18 +357,28 @@ def get_rotate_crop_image(img: np.ndarray, points: np.ndarray) -> np.ndarray:
 # ---------------------------------------------------------------------------
 # 4) RECOGNITION PREPROCESS - resize_norm_img 
 # ---------------------------------------------------------------------------
-def rec_preprocess(crop_bgr: np.ndarray) -> np.ndarray:
+def rec_preprocess(crop_bgr: np.ndarray, out: np.ndarray = None) -> np.ndarray:
     """Resizes and normalizes the cropped text image for recognition.
     The image is resized to a fixed height (48) while preserving the aspect ratio.
     If the resized width exceeds the maximum width (320), it is capped at 320.
     The image is then normalized to the range [-1, 1] and padded to a
     fixed size of (48, 320) with zeros.
-    
+
     Args:
         crop_bgr (np.ndarray): Cropped image in BGR format.
+        out: optional preallocated (1, imgH, imgW, 3) float32 buffer - if given,
+            the result is written directly into it (no new array is allocated)
+            instead of building/returning a fresh (1, H, W, 3) zeros array.
+            2026-07-22 perf pass: lets recognize_batched() write straight into
+            its shared batch tensor instead of building a list of 8 separate
+            arrays and then paying for a full np.concatenate copy over all of
+            them afterwards. If `out` is wider than this crop's resized_w
+            (i.e. a narrower crop reused a slot a wider one previously wrote
+            into), the leftover tail is explicitly zeroed so stale content
+            from a prior call never leaks into the model's input.
 
     Returns:
-        np.ndarray: Preprocessed image.
+        np.ndarray: Preprocessed image (== `out` when `out` was given).
     """
     imgH, imgW = REC_INPUT_SHAPE  # (48, 320) - RKNN sabit shape
     h, w = crop_bgr.shape[:2]
@@ -353,13 +395,13 @@ def rec_preprocess(crop_bgr: np.ndarray) -> np.ndarray:
     resized_image -= 0.5
     resized_image /= 0.5
 
-    # NHWC (bkz. det_preprocess'in ayni notu) - padding_im (H, W, 3) kaliyor,
-    # yeniden boyutlanan icerik kendi ilk resized_w sutununa CHW transpose
-    # olmadan yaziliyor.
-    padding_im = np.zeros((imgH, imgW, 3), dtype=np.float32)
-    padding_im[:, 0:resized_w, :] = resized_image
-    padding_im = np.expand_dims(padding_im, 0)  # NHWC
-    return np.ascontiguousarray(padding_im, dtype=np.float32)
+    # NHWC (bkz. det_preprocess'in ayni notu).
+    if out is None:
+        out = np.zeros((1, imgH, imgW, 3), dtype=np.float32)
+    out[0, :, 0:resized_w, :] = resized_image
+    if resized_w < imgW:
+        out[0, :, resized_w:, :] = 0  # onceki (daha genis) kirpmadan kalan icerik varsa temizle
+    return out
 
 # ---------------------------------------------------------------------------
 # 5) CTC GREEDY DECODE
