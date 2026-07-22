@@ -80,9 +80,39 @@ Tuslar (--no-display verilmediginde): q=cikis, space=duraklat/devam,
 ozeti yazdirilir. --profile verilmese bile her karede "Vitals: {...}" satiri
 yazdirilir (bu, profiling'e bagli degil - ana projedeki main.py'nin davranisiyla
 ayni).
+
+PIPELINE PARALLELISM (2026-07-22): main() artik TEK thread'de sirali
+calismiyor - Detection (detect_and_crop: HSV+Detection+ROI Merge+Crop) bir
+arka plan thread'inde (uretici), Recognition (recognize_and_merge:
+Recognition+OCR Result Merge+Visualization) ana thread'de (tuketici, klavye/
+ekran/dosya yazma da burada) calisiyor, aralarinda maxsize=1 bir
+queue.Queue var. Boylece Kare N+1'in Detection'i, Kare N'in Recognition'iyla
+ES ZAMANLI ilerleyebiliyor - HSV/Detection/ROI Merge/Crop/Recognition/OCR
+Result Merge algoritmalarinin TEK SATIRI degismedi (bkz. detect_and_crop()/
+recognize_and_merge()'in docstring'i), sadece CALISMA ZAMANI (hangi kodun
+hangi thread'de, ne zaman calistigi) degisti. Sonuc sirasi ve kare-sonuc
+eslesmesi queue.Queue'nun FIFO garantisiyle korunuyor (tek uretici, tek
+tuketici). benchmark_board.py bu degisiklikten ETKILENMEDI - process_frame()
+hala eskisi gibi TEK THREAD'de, sirayla cagiriyor (bkz. process_frame()'in
+docstring'i).
+
+ONEMLI - board'da dogrulanmasi gereken varsayim: engines.py::BoardEngine'de
+self.det/self.rec zaten iki AYRI RKNNLite nesnesi (bkz. engines.py) - bu
+tasarim, birini HER ZAMAN uretici thread'inden, digerini HER ZAMAN tuketici
+thread'inden cagirarak, AYNI nesneye iki thread'den erisimi tamamen
+ONLUYOR (kilit gerektirmiyor). Ama rknnlite'in C-uzantisinin, FARKLI iki
+model nesnesi icin bile olsa, gercekten es zamanli inference() cagrilarina
+guvenli olup olmadigi ne dokumantasyondan ne bu kod tabanindan
+dogrulanabildi - bu SADECE kartta (cokme/donma/bozuk sonuc OLMADAN
+calismasiyla) dogrulanabilir. Sorun cikarsa: run_det()/run_rec() cagrilarini
+tek bir threading.Lock() ile sarmalamak (paralellik faydasini feda edip
+pipeline yapisini korur) en basit geri-donus.
 """
 import argparse
+import queue
+import threading
 import time
+from typing import NamedTuple
 
 import cv2
 import numpy as np
@@ -180,19 +210,35 @@ def recognize_batched(engine, char_dict, crops, profiler):
     return results
 
 
-def process_frame(frame, engine, char_dict, active_channels, min_confidence, profiler):
-    """Tek bir kareyi isler: HSV maske -> det -> ROI Merge -> (crop + batched rec) x
-    secilen kutular -> annotate. ../pipeline.py + ../ocr_backend/paddle_backend.py
-    ile ayni asama sirasi ve ayni FrameProfiler stage isimleri kullanilir.
+class PendingRecognition(NamedTuple):
+    """detect_and_crop()'un uretip recognize_and_merge()'e verdigi paket -
+    bkz. o iki fonksiyonun docstring'i. main()'deki thread'li pipeline'da
+    bu, uretici (Detection) thread'inden tuketici (Recognition) thread'ine
+    queue.Queue uzerinden gecirilen is birimi."""
+    output: np.ndarray            # frame.copy() - cizim icin, boxes bulunamasa bile dolu
+    boxes: list                   # detection kutulari (tam kare koordinatinda quad'lar)
+    pairs: list                   # (label_idx, value_idx) ciftleri (bkz. roi_merge.py)
+    needed_indices: list           # visualization dongusunun gezdigi box index'leri
+    valid_box_indices: list        # gercekten kirpilmis (crop.size>0) box index'leri
+    valid_crops: list              # valid_box_indices ile AYNI sirada kirpma goruntuleri
+
+
+def detect_and_crop(frame, engine, active_channels, profiler):
+    """process_frame()'in DETECTION tarafi: HSV -> Detection -> ROI Merge ->
+    Crop. Eskiden process_frame() ile TEK fonksiyondu (bkz. asagidaki
+    process_frame() sarmalayicisi) - 2026-07-22'de pipeline parallelism icin
+    ikiye bolundu: main()'deki thread'li tasarimda bu fonksiyon bir arka plan
+    thread'inde (uretici) calisirken, recognize_and_merge() (Recognition ->
+    OCR Result Merge -> Visualization) ana thread'de (tuketici) ONCEKI
+    karenin isini bitiriyor olabilir - boylece Kare N+1'in Detection'i, Kare
+    N'in Recognition'iyla ES ZAMANLI ilerler. Algoritma/hesaplama SATIRLARI
+    (HSV/Detection/ROI Merge/Crop) tek kelimesi bile degismedi, sadece
+    fonksiyon siniri buraya cekildi.
 
     Returns:
-        (output, vitals, recognized_texts):
-          - output: kutu/metin cizilmis orijinal-boyutlu BGR goruntu.
-          - vitals: {label_text: value_text} sozlugu (bkz. roi_merge.py) -
-            SADECE basariyla eslesmis label+value ciftleri.
-          - recognized_texts: o karede recognition'in ciktigi TUM metinlerin
-            duz listesi (eslesmis olsun olmasin) - orn. benchmark_board.py'nin
-            NBP gibi eslesmemis/passthrough degerleri de olcebilmesi icin.
+        PendingRecognition - boxes/pairs bulunamasa bile DOLU bir paket doner
+        (bos listelerle) ki recognize_and_merge() ayrica None kontrolu
+        yapmadan her zaman ayni sekilde cagirilabilsin.
     """
     measure = profiler.measure
 
@@ -213,13 +259,13 @@ def process_frame(frame, engine, char_dict, active_channels, min_confidence, pro
 
     output = frame.copy()
     if not boxes:
-        return output, {}, []
+        return PendingRecognition(output, [], [], [], [], [])
 
     with measure("ROI Merge"):
         pairs, passthrough, _channel_by_index = prepare_ocr_rois(boxes, combined)
 
     if not pairs and not passthrough:
-        return output, {}, []
+        return PendingRecognition(output, boxes, [], [], [], [])
 
     # Sadece eslesen ciftlerin + passthrough kutularinin indeksleri - geri
     # kalan her sey (eslesmeyen alarm limitleri, dusuk-doluluklu dalga formu
@@ -239,6 +285,21 @@ def process_frame(frame, engine, char_dict, active_channels, min_confidence, pro
         valid_box_indices.append(box_idx)
         valid_crops.append(crop)
 
+    return PendingRecognition(output, boxes, pairs, needed_indices, valid_box_indices, valid_crops)
+
+
+def recognize_and_merge(pending, engine, char_dict, min_confidence, profiler):
+    """process_frame()'in RECOGNITION tarafi: Recognition (batched) -> OCR
+    Result Merge -> Visualization. bkz. detect_and_crop()'un docstring'i -
+    ikisi birlikte eskiden TEK process_frame() fonksiyonuydu, hesaplama
+    SATIRLARI degismedi.
+
+    Returns:
+        (output, vitals, recognized_texts) - bkz. eski process_frame()'in
+        ayni dondurdugu deger, birebir ayni anlamda.
+    """
+    output, boxes, pairs, needed_indices, valid_box_indices, valid_crops = pending
+
     texts_by_box_idx = {}
     confident_indices = set()
     if valid_crops:
@@ -253,7 +314,7 @@ def process_frame(frame, engine, char_dict, active_channels, min_confidence, pro
             if text and conf >= min_confidence:
                 confident_indices.add(box_idx)
 
-    with measure("OCR Result Merge"):
+    with profiler.measure("OCR Result Merge"):
         confident_pairs = [(l, v) for l, v in pairs if l in confident_indices and v in confident_indices]
         vitals = build_label_value_output(confident_pairs, texts_by_box_idx)
 
@@ -265,7 +326,7 @@ def process_frame(frame, engine, char_dict, active_channels, min_confidence, pro
         if nbp_reading is not None:
             vitals["NBP"] = nbp_reading
 
-    with measure("Visualization"):
+    with profiler.measure("Visualization"):
         for box_idx in needed_indices:
             if box_idx not in confident_indices:
                 continue
@@ -278,6 +339,17 @@ def process_frame(frame, engine, char_dict, active_channels, min_confidence, pro
             )
 
     return output, vitals, list(texts_by_box_idx.values())
+
+
+def process_frame(frame, engine, char_dict, active_channels, min_confidence, profiler):
+    """Tek-thread'li/senkron kullanim icin (bkz. benchmark_board.py, hala
+    DEGISMEDEN bu fonksiyonu cagiriyor) - detect_and_crop() + recognize_and_
+    merge()'i sirayla cagirir, DAVRANIS eski (tek-fonksiyonlu) surumle
+    BIREBIR AYNI, sadece icerigi 2026-07-22'de iki fonksiyona bolundu (bkz.
+    o iki fonksiyonun docstring'i - main()'in thread'li pipeline'i onlari
+    ayri ayri, farkli thread'lerden cagiriyor)."""
+    pending = detect_and_crop(frame, engine, active_channels, profiler)
+    return recognize_and_merge(pending, engine, char_dict, min_confidence, profiler)
 
 
 def load_char_dict(path: str) -> list:
@@ -312,6 +384,59 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
+_STOP = object()  # uretici -> tuketici sentinel'i: "video/kaynak bitti ya da durduruldu, daha fazla is yok"
+
+
+def _put_or_stop(work_queue: "queue.Queue", item, stop_event: threading.Event) -> bool:
+    """work_queue.put()'u SINIRSIZ bloke olmadan dener - maxsize=1 kuyruk
+    doluyken tuketici de durmussa (orn. 'q' ile cikis) sonsuza kadar
+    beklemek yerine, stop_event her 0.5s'de kontrol edilir. main()'in
+    finally blogu 'q' sonrasi kuyrugu bir kez bosalttigi icin (bkz. main())
+    bu normalde hemen basarili olur - burasi sadece kilitlenme onleyici bir
+    guvenlik agi. Basarili olursa True, stop_event set edilip vazgecilirse
+    False doner."""
+    while not stop_event.is_set():
+        try:
+            work_queue.put(item, timeout=0.5)
+            return True
+        except queue.Full:
+            continue
+    return False
+
+
+def _detection_producer_loop(cap, engine, active_channels, active_channels_lock, profiler,
+                              pause_event, stop_event, work_queue):
+    """Arka plan (uretici) thread'i: Frame Capture + detect_and_crop() (HSV +
+    Detection + ROI Merge + Crop). recognize_and_merge() (Recognition + OCR
+    Result Merge + Visualization) ana thread'de calisirken bu thread BIR
+    SONRAKI karenin Detection'ini calistirabilir - kullanicinin istedigi
+    pipeline parallelism tam olarak bu (bkz. modulun ust docstring'i).
+
+    work_queue maxsize=1 (main()'de olusturulur) oldugu icin tuketici bir
+    onceki kareyi bitirmeden bu thread ikinci bir kareyi kuyruklayamaz -
+    "N+1 Detection, N Recognition" derinliginde kaliyor, daha derin bir
+    pipeline/gecikme birikmiyor.
+
+    Kendi profiler nesnesini kullanir (ana thread'in kendi profiler'indan
+    AYRI) - FrameProfiler'in _current/_totals dict'leri iki thread'den ayni
+    anda mutasyona ugramasin diye (bkz. main()'in profiler kurulumu)."""
+    while not stop_event.is_set():
+        if pause_event.is_set():
+            time.sleep(0.01)
+            continue
+        with profiler.measure("Frame Capture"):
+            ok, frame = cap.read()
+        if not ok:
+            break
+        with active_channels_lock:
+            channels_snapshot = dict(active_channels)
+        pending = detect_and_crop(frame, engine, channels_snapshot, profiler)
+        profiler.end_frame()
+        if not _put_or_stop(work_queue, (frame, pending), stop_event):
+            return
+    _put_or_stop(work_queue, _STOP, stop_event)
+
+
 def main() -> None:
     args = parse_args()
     char_dict = load_char_dict(args.char_dict)
@@ -320,11 +445,20 @@ def main() -> None:
     # kullanir. Ikisinin de REC_BATCH_SIZE ile AYNI olmasi sart (bkz. modul docstring'i).
     engine = build_engine(args.engine, args.det_model, args.rec_model, rec_batch_size=REC_BATCH_SIZE, core=args.core)
     active_channels = dict(ACTIVE_CHANNELS_DEFAULT)
+    active_channels_lock = threading.Lock()
 
-    # --profile verilmemisse per-frame rapor hic basilmaz (print_every_n_frames
-    # pratikte sonsuz), ama olcumler yine de biriktirilir - cikista
-    # print_summary() her zaman cagrilir (ana projedeki main.py gibi).
-    profiler = FrameProfiler(
+    # Uretici (Detection) ve tuketici (Recognition) THREAD BASINA AYRI birer
+    # FrameProfiler kullanir - ikisi de ayni nesneyi paylasirsa _current/
+    # _totals dict'lerine iki thread'den ayni anda yazilir (bkz. detect_and_
+    # crop/recognize_and_merge'in hangi thread'den cagrildigi - modulun ust
+    # docstring'i). --profile verilmemisse per-frame rapor hic basilmaz,
+    # olcumler yine de biriktirilir - cikista print_summary() HER ZAMAN
+    # cagrilir (ana projedeki main.py gibi), iki thread icin AYRI AYRI.
+    producer_profiler = FrameProfiler(
+        print_every_n_frames=1 if args.profile else 10 ** 9,
+        blank_line_after=BLANK_LINE_AFTER,
+    )
+    consumer_profiler = FrameProfiler(
         print_every_n_frames=1 if args.profile else 10 ** 9,
         blank_line_after=BLANK_LINE_AFTER,
     )
@@ -341,59 +475,98 @@ def main() -> None:
         fps_in = cap.get(cv2.CAP_PROP_FPS) or 25.0
         writer = cv2.VideoWriter(args.save, cv2.VideoWriter_fourcc(*"mp4v"), fps_in, (w, h))
 
-    paused = False
+    pause_event = threading.Event()
+    stop_event = threading.Event()
+    work_queue = queue.Queue(maxsize=1)  # "N+1 Detection, N Recognition" derinliginde - daha derin degil
+
+    producer = threading.Thread(
+        target=_detection_producer_loop,
+        args=(cap, engine, active_channels, active_channels_lock, producer_profiler,
+              pause_event, stop_event, work_queue),
+        daemon=True,
+    )
+    producer.start()
+
     prev_time = time.time()
-    frame = None
+    frame_count = 0
+    run_start = time.time()
     output = None
 
     try:
         while True:
-            if not paused:
-                with profiler.measure("Frame Capture"):
-                    ok, frame = cap.read()
-                if not ok:
+            if not pause_event.is_set():
+                item = work_queue.get()
+                if item is _STOP:
                     print("Video bitti / kamera koptu.")
                     break
+                _frame, pending = item
 
-                # process_frame (ve dolayisiyla profiler.measure*/end_frame)
-                # SADECE yeni bir frame islenirken cagrilir - duraklatilmisken
-                # her dongude ayni frame'i yeniden isleyip profiler._current'i
-                # end_frame() hic cagrilmadan biriktirmemek icin (ana projedeki
-                # main.py'nin ayni "if not paused" korumasi).
-                output, vitals, _recognized_texts = process_frame(
-                    frame, engine, char_dict, active_channels, args.min_confidence, profiler,
+                output, vitals, _recognized_texts = recognize_and_merge(
+                    pending, engine, char_dict, args.min_confidence, consumer_profiler,
                 )
-                with profiler.measure("Visualization"):
+                with consumer_profiler.measure("Visualization"):
                     now = time.time()
                     fps = 1.0 / max(now - prev_time, 1e-6)
                     prev_time = now
                     cv2.putText(output, f"FPS: {fps:.1f}", (10, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 255), 2, cv2.LINE_AA)
-                with profiler.measure("Video Write"):
+                with consumer_profiler.measure("Video Write"):
                     if writer is not None:
                         writer.write(output)
-                profiler.end_frame()
+                consumer_profiler.end_frame()
+                frame_count += 1
                 if vitals:
                     print(f"Vitals: {vitals}")
             else:
-                cv2.putText(output, "PAUSED", (10, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 255), 2, cv2.LINE_AA)
+                if output is not None:
+                    cv2.putText(output, "PAUSED", (10, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 255), 2, cv2.LINE_AA)
 
             if not args.no_display:
-                cv2.imshow(f"HSV + OCR ({args.engine})", output)
+                if output is not None:
+                    cv2.imshow(f"HSV + OCR ({args.engine})", output)
                 key = cv2.waitKey(1) & 0xFF
                 if key == ord("q"):
+                    stop_event.set()
                     break
                 elif key == ord(" "):
-                    paused = not paused
+                    if pause_event.is_set():
+                        pause_event.clear()
+                    else:
+                        pause_event.set()
                 elif key in KEY_TO_CHANNEL:
                     ch = KEY_TO_CHANNEL[key]
-                    active_channels[ch] = not active_channels[ch]
+                    with active_channels_lock:
+                        active_channels[ch] = not active_channels[ch]
     finally:
+        stop_event.set()
+        # Uretici, kuyruk dolu (maxsize=1) oldugu icin put()'ta bekliyor
+        # olabilir ('q' ile cikildiginde tuketici artik hic get() cagirmiyor) -
+        # bir kez bosaltip _put_or_stop()'un stop_event'i gorup cikmasini
+        # saglamak icin kuyrugu drenaj ediyoruz, sonra producer.join() ile
+        # temiz kapanisi garanti ediyoruz.
+        try:
+            while True:
+                work_queue.get_nowait()
+        except queue.Empty:
+            pass
+        producer.join(timeout=5.0)
+
         cap.release()
         if writer is not None:
             writer.release()
         cv2.destroyAllWindows()
         engine.close()
-        profiler.print_summary()
+
+        elapsed = time.time() - run_start
+        overall_fps = frame_count / elapsed if elapsed > 0 else 0.0
+        print("\n===== TOPLAM (iki thread birlikte, gercek pipeline hizi) =====")
+        print(f"Islenen kare        : {frame_count}")
+        print(f"Toplam sure         : {elapsed:.2f} s")
+        print(f"Ortalama FPS        : {overall_fps:.2f}")
+
+        print("\n===== DETECTION THREAD (uretici) profili =====")
+        producer_profiler.print_summary()
+        print("\n===== RECOGNITION THREAD (tuketici) profili =====")
+        consumer_profiler.print_summary()
 
 
 if __name__ == "__main__":

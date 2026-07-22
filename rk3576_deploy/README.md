@@ -416,6 +416,62 @@ muhtemelen 3. "çekirdek" bir alias/no-op'tur. FPS gerçekten artarsa (ki bu
 durumda datasheet'in "tek blok" çizimi yanıltıcı bir sadeleştirmeymiş
 demektir), `0_1_2`'yi varsayılan yap.
 
+## Düzeltme geçmişi (2026-07-22, pipeline parallelism - Detection/Recognition thread'leri)
+
+Detection ve Recognition'ın tamamen senkron çalışması (Kare N'in Recognition'ı
+bitmeden Kare N+1'in Detection'ı başlamıyor) darboğaz olarak tespit edildikten
+sonra, `infer_hsv_onnx_video.py`'ye 2-aşamalı pipeline parallelism eklendi.
+HSV/Detection/ROI Merge/Crop/Recognition/OCR Result Merge algoritmalarının
+**tek satırı değişmedi** - sadece hangi kodun hangi thread'de, ne zaman
+çalıştığı değişti.
+
+**Mimari:** `process_frame()` ikiye bölündü:
+- `detect_and_crop()` - HSV + Detection + ROI Merge + Crop (eski kodun
+  BİREBİR AYNISI, sadece fonksiyon sınırı buraya çekildi)
+- `recognize_and_merge()` - Recognition + OCR Result Merge + Visualization
+  (aynı şekilde, eski kodun birebir aynısı)
+- `process_frame()` bu ikisini sırayla çağıran bir sarmalayıcıya dönüştü -
+  **`benchmark_board.py` hiç değişmedi**, hâlâ bu fonksiyonu tek-thread'li
+  çağırıyor.
+
+`main()`'de artık: Detection (`detect_and_crop`) bir arka plan **üretici**
+thread'inde, Recognition+görselleştirme+klavye (`recognize_and_merge`) ana
+**tüketici** thread'inde çalışıyor, aralarında `maxsize=1` bir `queue.Queue`
+var - "Kare N+1 Detection, Kare N Recognition" derinliğinde, daha derin değil.
+
+**Güvenlik gerekçesi:** `engines.py::BoardEngine`'de `self.det`/`self.rec`
+zaten iki AYRI `RKNNLite` nesnesi (önceki analizde doğrulandı) - detection'ı
+HER ZAMAN üretici thread'inden, recognition'ı HER ZAMAN tüketici
+thread'inden çağırarak, **aynı nesneye iki thread'den erişim tamamen
+önleniyor** (kilit gerekmiyor). Sıralama/kare-sonuç eşleşmesi
+`queue.Queue`'nun FIFO garantisiyle (tek üretici, tek tüketici) korunuyor.
+`profiler.py`'nin kendisi DEĞİŞMEDİ ama artık üretici ve tüketici **kendi
+ayrı `FrameProfiler` nesnesini** kullanıyor (paylaşılan tek nesne iki
+thread'den aynı anda mutasyona uğrardı) - çıkışta iki ayrı özet + gerçek
+pipeline FPS'i (duvar-saati tabanlı, thread'lerden bağımsız) ayrı ayrı
+yazdırılıyor. `active_channels` dict'i bir `threading.Lock` ile korunuyor
+(klavye 1-4 tuşları / üretici thread'in HSV okuması arasında).
+
+**Doğrulama (WSL, `test_pipeline_parallelism.py` - geçici test dosyası,
+depoya eklenmedi):** 100 ardışık karede tek-thread'li (`process_frame`) ile
+thread'li (üretici/tüketici) çalıştırma karşılaştırıldı - **0 uyuşmazlık,
+100/100 kare birebir aynı vitals** üretti. Bu, kuyruk aktarımının/kare-sonuç
+eşleştirmesinin/thread koordinasyonunun Python seviyesinde tamamen doğru
+çalıştığını kanıtlıyor.
+
+**KARTTA DOĞRULANMASI GEREKEN TEK VARSAYIM:** `rknnlite`'ın C-uzantısının,
+FARKLI iki model nesnesi (`self.det`, `self.rec`) için bile olsa, gerçekten
+eş zamanlı `inference()` çağrılarına güvenli olup olmadığı ne
+dokümantasyondan ne bu kod tabanından doğrulanabildi - WSL'deki
+`rknn-toolkit2` (PC simülatörü) tamamen FARKLI bir C-uzantısı olduğu için bu
+testte doğrulanamaz, SADECE gerçek kartta (çökme/donma/bozuk sonuç OLMADAN
+çalışmasıyla) doğrulanabilir. **Sorun çıkarsa** (çökme, donma, ya da
+`benchmark_board.py --engine board` ile doğruluk PC/rknn-sim'den belirgin
+şekilde düşerse): `engines.py::BoardEngine.run_det`/`run_rec` çağrılarını
+tek bir modül-seviyesi `threading.Lock()` ile sarmalamak en basit geri-dönüş
+- bu, paralellik faydasını feda eder ama pipeline yapısını (ve mevcut
+doğruluğu) korur, mimariyi değiştirmez.
+
 ## Dikkat edilmesi gerekenler
 
 - **`--engine board` seçilmeli** — `onnx` ve `rknn-sim` modları sadece WSL/PC tarafında simülasyon için, kartta çalışmaz (rknn-toolkit2 yok, sadece rknn-toolkit-lite2/`rknnlite` var).
