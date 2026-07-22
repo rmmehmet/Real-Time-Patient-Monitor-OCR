@@ -34,6 +34,16 @@ RED_HIGH1 = np.array([13, 249, 255])
 RED_LOW2 = np.array([173, 129, 195])
 RED_HIGH2 = np.array([179, 249, 255])
 
+# ../color_masks.py'nin ayni sabiti (_MASK_STABILIZE_KERNEL) ile birebir ayni:
+# cv2.inRange sert bir piksel-basi esik oldugu icin, ince bir karakterin
+# (kucuk harf, parantez, NBP'nin "(94)" gibi kutulari) anti-aliasing kenar
+# pikselleri kareden kareye ufak video/sikistirma gurultusuyle maskeye girip
+# cikiyor - bu da statik ekran metni icin bile tespit edilen kutunun boyutunun
+# kareden kareye degismesine yol aciyor. Kucuk bir close (dilate+erode - bu
+# gurultunun bir stroke'a actigi 1px'lik bosluklari doldurur) maskenin seklini
+# stroke'u kalinlastirmadan stabilize eder.
+_MASK_STABILIZE_KERNEL = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+
 
 def _single_range_mask(hsv, low, high):
     return cv2.inRange(hsv, low, high)
@@ -82,6 +92,11 @@ def build_combined_mask(frame_bgr: np.ndarray, active_channels: dict) -> np.ndar
     combined_mask = next(mask_iter).copy()
     for mask in mask_iter:
         cv2.bitwise_or(combined_mask, mask, dst=combined_mask)
+
+    # bkz. yukaridaki _MASK_STABILIZE_KERNEL notu - close, yerinde (dst=combined_mask,
+    # bu noktadan sonra morfoloji-oncesi hali okuyan kimse yok).
+    cv2.morphologyEx(combined_mask, cv2.MORPH_CLOSE, _MASK_STABILIZE_KERNEL, dst=combined_mask)
+
     return cv2.bitwise_and(frame_bgr, frame_bgr, mask=combined_mask)
 
 

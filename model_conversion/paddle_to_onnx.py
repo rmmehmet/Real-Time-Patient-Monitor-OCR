@@ -105,6 +105,25 @@ def export_to_onnx(model_dir: str, save_file: str, input_shape: tuple, batch: in
         print(result.stderr)
         raise RuntimeError(f"paddle2onnx.optimize failed (returncode={result.returncode})")
 
+    # paddle2onnx's raw export leaves a rank-mismatched Concat behind (a
+    # scalar-vs-1D shape input to a reshape-parameter Concat) that ONNX
+    # Runtime's loader hard-fails on with "Input tensor must have at least
+    # 2 dimensions" - confirmed on both en_PP-OCRv4_rec_infer's batch=1 and
+    # batch=8 exports, so it's not batch-size-dependent. RKNN's own ONNX
+    # parser tolerates the same file and loads it fine, which is why this
+    # went unnoticed until the model was loaded with plain onnxruntime.
+    # onnxslim resolves it (verified: identical op counts otherwise, just
+    # the broken Concat/Shape chain folded away) - run it unconditionally
+    # so every .onnx this script produces is loadable by both onnxruntime
+    # and rknn-toolkit2, not just the latter.
+    slim_cmd = [sys.executable, "-m", "onnxslim", save_file, save_file]
+    print(f"$ {' '.join(slim_cmd)}")
+    result = subprocess.run(slim_cmd, capture_output=True, text=True)
+    print(result.stdout)
+    if result.returncode != 0:
+        print(result.stderr)
+        raise RuntimeError(f"onnxslim failed (returncode={result.returncode})")
+
     print(f"-> {save_file} written (const input: {batch}x3x{h}x{w})")
 
 

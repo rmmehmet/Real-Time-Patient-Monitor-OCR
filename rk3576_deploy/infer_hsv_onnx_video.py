@@ -116,10 +116,13 @@ BLANK_LINE_AFTER = (
 )
 
 # ../model_conversion/paddle_to_onnx.py + onnx_to_rknn.py'nin --rec-batch
-# varsayilanIYLA (8) BIREBIR ayni olmali - rec.rknn/rec.onnx artik bu sabit
+# varsayilanIYLA (1) BIREBIR ayni olmali - rec.rknn/rec.onnx artik bu sabit
 # batch boyutuyla export ediliyor (dinamik batch YOK, bkz. yukaridaki modul
-# docstring'i). Farkli bir rec modeliyle calisiyorsan bu sabiti degistir.
-REC_BATCH_SIZE = 8
+# docstring'i). Batching (>1) bu projenin "once dogruluk" fazinda kasitli
+# olarak devre disi - performans optimizasyonu sonraki faza birakildi (bkz.
+# README.md degisiklik gecmisi). Farkli bir rec modeliyle calisiyorsan bu
+# sabiti degistir.
+REC_BATCH_SIZE = 1
 
 
 def recognize_batched(engine, char_dict, crops, profiler):

@@ -12,9 +12,9 @@ HSV/ROI-Merge/profiling katmanında.
 
 | Dosya | Ne işe yarar |
 |---|---|
-| `models/det_pp_en.rknn` | Detection modeli (`en_PP-OCRv3_det_infer` - PC'nin `lang="en"` ile kullandığı AYNI checkpoint, PaddleOCR'da "en" için v4 detection modeli yayınlanmadığı için v3, FP16, sabit 1×3×960×960 giriş) |
-| `models/rec_pp_en.rknn` | Recognition modeli (`en_PP-OCRv4_rec_infer` - PC ile AYNI checkpoint, FP16, sabit **8**×3×48×320 giriş — `model_conversion/` scriptlerinin `--rec-batch 8`'i ile export edildi, bkz. aşağıdaki not) |
-| `models/en_dict.txt` | Recognition karakter sözlüğü (CTC decode için gerekli - PaddleOCR'ın kendi `ppocr/utils/en_dict.txt`'i, `rec_pp_en.rknn` ile AYNI checkpoint'in sözlüğü; `load_char_dict()` PaddleOCR'ın `use_space_char=True` davranışını taklit edip sona bir boşluk karakteri ekler, bkz. `infer_hsv_onnx_video.py`) |
+| `models/det_pp_en.rknn` | Detection modeli (`en_PP-OCRv3_det_infer` - PC'nin `lang="en"` ile kullandığı AYNI checkpoint, PaddleOCR'da "en" için v4 detection modeli yayınlanmadığı için v3, FP16, sabit 1×3×960×960 giriş) - kendi `model_conversion/paddle_to_onnx.py`+`onnx_to_rknn.py` zincirimizle export edildi, Paddle-native ile karşılaştırıldığında max fark 7.8e-5 (bkz. "2026-07-22" değişiklik geçmişi) |
+| `models/rec_pp_en.rknn` | Recognition modeli (`en_PP-OCRv4_rec_infer` - PC ile AYNI checkpoint, FP16, sabit **1**×3×48×320 giriş - batch=1, "önce doğruluk" fazı gereği). **Kaynak: `deepghs/paddleocr` HuggingFace reposundaki hazır `.onnx`** (`rec/en_PP-OCRv4_rec/model.onnx`), kendi `paddle2onnx` export'umuz DEĞİL - bkz. "2026-07-22" değişiklik geçmişi: kendi export'umuzda gerçek, kaynağı tam tespit edilemeyen bir sayısal sapma vardı (Paddle-native ile karşılaştırıldığında bazı karakterlerde güven skoru 0.99→0.5 civarına düşüyordu), bu hazır model ise Paddle-native ile 1.14e-5 farkla (makine hassasiyetinde) eşleşiyor |
+| `models/en_dict.txt` | Recognition karakter sözlüğü (CTC decode için gerekli - PaddleOCR'ın kendi `ppocr/utils/en_dict.txt`'i, `rec_pp_en.rknn` ile AYNI checkpoint'in sözlüğü - `deepghs/paddleocr`'ın kendi `dict.txt`'i ile bayt-bayt özdeş olduğu doğrulandı; `load_char_dict()` PaddleOCR'ın `use_space_char=True` davranışını taklit edip sona bir boşluk karakteri ekler, bkz. `infer_hsv_onnx_video.py`) |
 | `pp_ocr_pre_post.py` | Preprocessing/postprocessing fonksiyonları (export sırasında kullanılanla BİREBİR aynı olmalı — değiştirme) |
 | `hsv_mask.py` | HSV renk maskeleme (ana projenin `color_masks.py`'siyle aynı eşikler: green/yellow/white/red) |
 | `roi_merge.py` | Label/value eşleştirme + konumsal kümeleme (ana projenin `roi_merge.py`'siyle birebir aynı mantık) - detection'ın bulduğu ~50-60 kutuyu recognition'a gitmeden önce ~5-15'e indirger |
@@ -86,18 +86,14 @@ toplamı olarak raporlanmak zorundaydı.
 `--profile` verilmese bile `Vitals: {...}` satırı her karede yazdırılır - profiling'den
 bağımsız.
 
-## rec.rknn artık sabit batch=8 ile export ediliyor (runtime tarafı da güncellendi)
+## rec.rknn artık sabit batch=1 (2026-07-22'de batch=8'den geri alındı)
 
-`../model_conversion/paddle_to_onnx.py` ve `../model_conversion/onnx_to_rknn.py` artık
-`--rec-batch` parametresi alıyor (varsayılan 8) - `rec.rknn`'in giriş şekli artık
-`8×3×48×320` (önceden `1×3×48×320`'ydi). Bu klasördeki `infer_hsv_onnx_video.py`
-(`REC_BATCH_SIZE = 8`, `recognize_batched()`) ve `engines.py` (`RknnSimEngine`'in
-`rec_batch_size` parametresi) bu sabit batch şeklini bekleyecek şekilde güncellendi:
-seçilen kırpmalar 8'lik sabit parçalara bölünüyor, 8'e tam bölünmeyen son parça
-sıfır-dolgu (dummy) kırpmalarla tamamlanıyor (dummy satırların çıktısı atılıyor, sadece
-gerçek ROI'lerin sonucu kullanılıyor). `REC_BATCH_SIZE`, model export'undaki
-`--rec-batch` değeriyle BİREBİR aynı olmalı - farklı bir `rec.rknn`/`rec.onnx` ile
-çalışıyorsan bu sabiti ona göre güncelle.
+`REC_BATCH_SIZE` (`infer_hsv_onnx_video.py`) ve `REC_BATCH_SIZE_DEFAULT` (`engines.py`)
+artık **1** - "önce doğruluk, sonra performans" fazı gereği, ROI'ler recognition'a
+TEK TEK gönderiliyor, batch YOK. `recognize_batched()` fonksiyonu değişmedi - batch=1
+ile doğal olarak tek-tek-işleme'ye dönüşüyor, ayrı bir kod yolu eklenmedi.
+`../model_conversion/paddle_to_onnx.py`/`onnx_to_rknn.py`'nin `--rec-batch` parametresi
+hâlâ var (performans fazında tekrar kullanılacak) ama varsayılanı artık 1.
 
 ```bash
 pip install opencv-python numpy   # ekran yoksa: opencv-python-headless
@@ -143,6 +139,92 @@ doğru okundu). Kartta tekrar denerken bu güncel dosyayı kullan.
   hepsi aynı anda) tek bir global alan-sıçramasıyla bölünmesi bazı alanları (`etCO2`/`awRR`)
   tamamen kaybettiriyordu - ana projedeki `README.md`'nin "Label/value matching" bölümünde detaylı
   anlatılıyor. 664 satırlık ground truth benchmark'ta doğrulandı: %51.6 → %54.2, gerileme yok.
+
+## Düzeltme geçmişi (2026-07-22) - batch=1'e dönüş + tam doğrulama zinciri + rec model kaynağı değişti
+
+Bu port'un ilk kez gerçek sayısal doğrulamadan geçtiği tur. Önceki sürümler
+(2026-07-16/20) mantığı PC'nin kendi tespit ettiği kutu koordinatlarıyla çapraz
+kontrol etmişti ama **hiçbir zaman Paddle-native çıktıyla veya ONNX Runtime/RKNN
+simulator ile sayısal olarak karşılaştırılmamıştı** (o zaman bu makinede ne
+`onnxruntime` ne `rknn-toolkit2` kuruluydu). Bu turda WSL `rk3576` distro'sunda iki
+conda env (`paddle_export`: paddlepaddle+paddle2onnx+onnxruntime, `rknn`:
+rknn-toolkit2+onnxruntime) üzerinden tam zincir doğrulandı.
+
+**1) Batch=8 → batch=1'e geri alındı** - "önce doğruluk, sonra performans" fazı
+gereği (bkz. yukarıdaki bölüm).
+
+**2) `model_conversion/paddle_to_onnx.py`'a `onnxslim` adımı eklendi** - `paddle2onnx`'in
+ham export'u (hem batch=1 hem eski batch=8 sürümünde) ONNX Runtime'ın **hiç
+yükleyemediği** bozuk bir grafik üretiyordu (`Concat` node'unda rank uyuşmazlığı -
+bir reshape-hedefi hesaplama alt-grafiğinde kaçırılmış bir `Unsqueeze`). `rknn-toolkit2`'nin
+kendi ONNX parser'ı buna toleranslıydı, bu yüzden şimdiye kadar fark edilmemişti.
+`onnxslim` bu bozuk alt-grafiği sabit girdilerden yeniden hesaplayıp temizliyor -
+artık her iki araçla da (onnxruntime + rknn-toolkit2) yüklenebilir dosyalar üretiliyor.
+
+**3) `hsv_mask.py`'ye eksik olan maske-stabilizasyon adımı eklendi** - ana projenin
+`color_masks.py::_MASK_STABILIZE_KERNEL` + morfolojik CLOSE adımı bu klasörün
+`hsv_mask.py`'sinde HİÇ yoktu (README'nin önceki "birebir aynı" iddiasının aksine).
+Bu, ince karakterlerin (küçük harfler, "Pulse" gibi etiketler) anti-aliasing kenar
+piksellerinin kareden kareye maskeye girip çıkmasına yol açıyordu - "Pulse" etiketi
+tutarlı biçimde "Pu se" gibi bozuk okunuyordu. Düzeltme sonrası awRR %72→%83.5,
+Tperi %81.5→%84.1 doğruluğa çıktı (tek video benchmark run'ı, aşağıdaki tabloya bkz).
+
+**4) `rec_pp_en.rknn`'in kaynağı değişti - kendi `paddle2onnx` export'umuz yerine
+`deepghs/paddleocr` (HuggingFace) reposundaki hazır `.onnx` kullanılıyor.** Kendi
+export'umuzda (opset 11/13/16/17/18 hepsi denendi, `--optimize_tool`/`--enable_dist_prim_all`
+denendi, LayerNorm epsilon'ları kontrol edildi - hiçbiri açıklamadı) Paddle-native
+çıktıyla karşılaştırıldığında GERÇEK, tekrarlanabilir bir sayısal sapma vardı: bazı
+karakterlerin güven skoru 0.99'dan 0.5 civarına düşüyordu (57 kutudan 19'unda metin
+uyuşmazlığı, frame 300 örneğinde). `deepghs/paddleocr`'ın `rec/en_PP-OCRv4_rec/model.onnx`'i
+(AYNI checkpoint, AYNI karakter sözlüğü - bayt-bayt doğrulandı) ise Paddle-native ile
+**57/57 kutuda birebir aynı metni, max fark 1.14e-05 (makine hassasiyetinde)** üretiyor.
+Kök neden tam olarak izole edilemedi (muhtemelen `paddle2onnx`'in bu spesifik SVTR
+mimarisini export ederken kaçırdığı bir semantik detay - örn. swish/hard-swish
+karışıklığı şüpheli ama kapalı-kaynak `paddle2onnx` ikili dosyasında doğrulanamadı),
+ama pratik çözüm (farklı export kaynağı kullanmak) doğrulandı. `engines.py`'nin
+`RknnSimEngine`'inde bu modelin dinamik giriş boyutları (`p2o.DynamicDimension.*`)
+için `load_onnx`'a `inputs=["x"]` parametresi eklendi (kendi export'umuz sabit
+boyutluydu, buna ihtiyaç duymuyordu).
+
+**Doğrulama zinciri sonuçları (frame 300, 57 kutu):**
+
+| Karşılaştırma | Sonuç |
+|---|---|
+| Detection: Paddle-native vs ONNX | max fark 7.8e-05 |
+| Recognition (deepghs): Paddle-native vs ONNX | 57/57 metin eşleşti, max fark 1.14e-05 |
+| Recognition (deepghs): ONNX vs RKNN-sim (FP16) | 57/57 metin eşleşti |
+| Detection kutu koordinatları: Paddle-native vs ONNX | 31/31 kutu piksel-piksel özdeş (frame t=15) |
+
+**Tam video benchmark sonuçları (664 kare, `ground_truth.csv`'ye karşı, `--engine rknn-sim`):**
+
+| Alan | PC baseline (`../benchmark/value_report.csv`) | RK3576 port (bu tur) |
+|---|---|---|
+| NBP | 97.6% | **97.6%** (birebir aynı) |
+| Pulse | 75.2% | **92.2%** (PC'den iyi) |
+| etCO2 | 53.7% | **79.7%** (PC'den iyi) |
+| awRR | 98.5% | 86.9% |
+| Tperi | 93.4% | 84.5% |
+| HR | 73.1% | 48.0% (bilinen sorun, aşağıya bkz) |
+| SpO2 | 90.2% | 0.0% (bilinen sorun, aşağıya bkz) |
+
+**Bilinen, ÇÖZÜLMEMİŞ iki sorun (model dönüşümüyle İLGİSİZ, ikisi de tespit
+(detection) kararsızlığından kaynaklanıyor, letterbox preprocessing'e bağlı olabilir):**
+
+- **SpO2 (%0):** Etiket her zaman "SpO" + ayrı bir "2" kutusuna bölünüyor (Paddle-native
+  ile BİLE, yani recognition modeliyle ilgisi yok) - `roi_merge` bu ikisini tek etikette
+  birleştirmiyor, `compare_utils.py` tam string eşleşmesi arıyor, hiçbir zaman "SpO2"
+  bulamıyor. PC'nin kendi benchmark'ında da SpO2 %100 değil (%90.2) - orada da bir miktar
+  görülüyor ama bu kadar mutlak (0/661) değil.
+- **HR (%48 vs PC %73):** Bazı karelerde (test edilen ~13 örnek karenin ~3'ünde) detector
+  HR için HİÇBİR kutu üretmiyor (ne etiket ne değer) - Paddle-native ile ONNX arasında BİREBİR
+  aynı davranış (yani model sapması değil), sadece belirli karelerde tespit tamamen kayboluyor.
+  Ana projenin kendi `DEFAULT_DET_DB_UNCLIP_RATIO` notunda anlatılan "HR kutusunun kare-kare
+  DB-olasılık kararsızlığı" ile aynı kategori (zaten 1.5→3.0 düzeltmesi burada da uygulanmış
+  durumda), ama bu pipeline'ın kendi letterbox/960×960 tespit davranışında hâlâ mevcut.
+  `DB_BOX_THRESH`/`DB_UNCLIP_RATIO`'yu bu pipeline'ın kendi footage'ına göre ölçerek yeniden
+  ayarlamak gerekebilir (ana projenin Tperi için yaptığı gibi - dikkat: o ayarlama HR'yi
+  düzeltirken Tperi'yi bozabilir, tek kare değil TAM VİDEO üzerinde ölçülmesi şart) - bu turda
+  denenmedi, sonraki bir tur için açık bırakıldı.
 
 ## Dikkat edilmesi gerekenler
 

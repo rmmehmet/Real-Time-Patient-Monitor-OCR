@@ -19,9 +19,11 @@ import numpy as np
 from pp_ocr_pre_post import DET_INPUT_SHAPE, REC_INPUT_SHAPE
 
 # ../model_conversion/paddle_to_onnx.py + onnx_to_rknn.py'nin --rec-batch
-# varsayilaniYLA (8) BIREBIR ayni olmali - rec.onnx/rec.rknn artik bu sabit
-# batch boyutuyla export ediliyor (dinamik batch YOK).
-REC_BATCH_SIZE_DEFAULT = 8
+# varsayilaniYLA (1) BIREBIR ayni olmali - rec.onnx/rec.rknn artik bu sabit
+# batch boyutuyla export ediliyor (dinamik batch YOK). Batching (>1) bu
+# projenin "once dogruluk" fazinda kasitli olarak devre disi - performans
+# optimizasyonu sonraki faza birakildi (bkz. README.md degisiklik gecmisi).
+REC_BATCH_SIZE_DEFAULT = 1
 
 
 class OnnxEngine:
@@ -75,7 +77,7 @@ class RknnSimEngine:
         # bir deger verilirse load_onnx burada shape uyusmazligindan patlar.
         self.rec = RKNN(verbose=False)
         self.rec.config(target_platform="rk3576", mean_values=None, std_values=None)
-        if self.rec.load_onnx(model=rec_onnx, input_size_list=[[rec_batch_size, 3, rec_h, rec_w]]) != 0:
+        if self.rec.load_onnx(model=rec_onnx, inputs=["x"], input_size_list=[[rec_batch_size, 3, rec_h, rec_w]]) != 0:
             raise RuntimeError(f"rec load_onnx basarisiz: {rec_onnx}")
         if self.rec.build(do_quantization=False) != 0:
             raise RuntimeError("rec build basarisiz")
