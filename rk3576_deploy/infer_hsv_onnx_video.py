@@ -116,13 +116,13 @@ BLANK_LINE_AFTER = (
 )
 
 # ../model_conversion/paddle_to_onnx.py + onnx_to_rknn.py'nin --rec-batch
-# varsayilanIYLA (1) BIREBIR ayni olmali - rec.rknn/rec.onnx artik bu sabit
+# varsayilanIYLA (8) BIREBIR ayni olmali - rec.rknn/rec.onnx artik bu sabit
 # batch boyutuyla export ediliyor (dinamik batch YOK, bkz. yukaridaki modul
-# docstring'i). Batching (>1) bu projenin "once dogruluk" fazinda kasitli
-# olarak devre disi - performans optimizasyonu sonraki faza birakildi (bkz.
-# README.md degisiklik gecmisi). Farkli bir rec modeliyle calisiyorsan bu
-# sabiti degistir.
-REC_BATCH_SIZE = 1
+# docstring'i). 2026-07-22'de performans fazinda batch=1'den 8'e geri alindi -
+# recognize_batched() zaten bu mantigi destekliyordu, sadece bu sabit
+# degisti (bkz. docs/superpowers/plans/2026-07-22-rk3576-fps-optimization.md).
+# Farkli bir rec modeliyle calisiyorsan bu sabiti degistir.
+REC_BATCH_SIZE = 8
 
 
 def recognize_batched(engine, char_dict, crops, profiler):
@@ -280,6 +280,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--det-model", required=True, help="engine=onnx/rknn-sim -> det.onnx; engine=board -> det.rknn")
     parser.add_argument("--rec-model", required=True, help="engine=onnx/rknn-sim -> rec.onnx; engine=board -> rec.rknn")
     parser.add_argument("--char-dict", required=True, help="latin_dict.txt / ppocr_keys_v1.txt")
+    parser.add_argument(
+        "--core", choices=["auto", "all"], default="auto",
+        help="Sadece --engine board icin: RK3576'nin NPU core secimi (bkz. engines.py::BoardEngine)",
+    )
     parser.add_argument("--save", default=None, help="Kaydedilecek .mp4 yolu (opsiyonel)")
     parser.add_argument("--no-display", action="store_true", help="GUI penceresi acma (WSL/board headless icin)")
     parser.add_argument(
@@ -302,7 +306,7 @@ def main() -> None:
     # rec_batch_size sadece --engine rknn-sim icin anlamli (RknnSimEngine onnx'ten
     # yeniden build eder) - onnx/board zaten kendi dosyalarinin sabit batch'ini
     # kullanir. Ikisinin de REC_BATCH_SIZE ile AYNI olmasi sart (bkz. modul docstring'i).
-    engine = build_engine(args.engine, args.det_model, args.rec_model, rec_batch_size=REC_BATCH_SIZE)
+    engine = build_engine(args.engine, args.det_model, args.rec_model, rec_batch_size=REC_BATCH_SIZE, core=args.core)
     active_channels = dict(ACTIVE_CHANNELS_DEFAULT)
 
     # --profile verilmemisse per-frame rapor hic basilmaz (print_every_n_frames

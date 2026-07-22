@@ -56,6 +56,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--det-model", required=True)
     parser.add_argument("--rec-model", required=True)
     parser.add_argument("--char-dict", required=True)
+    parser.add_argument(
+        "--core", choices=["auto", "all"], default="auto",
+        help="Sadece --engine board icin: RK3576'nin NPU core secimi (bkz. engines.py::BoardEngine)",
+    )
     parser.add_argument("--min-confidence", type=float, default=MIN_CONFIDENCE_DEFAULT)
     parser.add_argument("--output", default=None, help="Detayli kare-kare karsilastirma CSV'si (opsiyonel)")
     return parser.parse_args()
@@ -65,7 +69,7 @@ def main() -> None:
     args = parse_args()
     ground_truth = load_ground_truth(args.ground_truth)
     char_dict = load_char_dict(args.char_dict)
-    engine = build_engine(args.engine, args.det_model, args.rec_model, rec_batch_size=REC_BATCH_SIZE)
+    engine = build_engine(args.engine, args.det_model, args.rec_model, rec_batch_size=REC_BATCH_SIZE, core=args.core)
 
     # per-frame raporu basmayan sessiz bir profiler - benchmark_pc.py ile
     # tutarli olsun diye burada da profiling'in kendisi degil, sadece

@@ -97,8 +97,15 @@ def det_preprocess(img_bgr: np.ndarray):
 
     img = canvas.astype(np.float32) / 255.0
     img = (img - DET_MEAN) / DET_STD  # BGR channel order (PaddleOCR uses BGR, not RGB)
-    img = img.transpose(2, 0, 1)      # HWC -> CHW
-    img = np.expand_dims(img, 0)      # NCHW
+    # NHWC, not NCHW: RKNN's NPU executes convolutions natively in NHWC - feeding
+    # NCHW makes rknn-toolkit2 insert a per-call CPU-side transpose before every
+    # inference (the "input need NHWC data format, but NCHW set" warning).
+    # Feeding it already-NHWC skips that transpose. Verified in the WSL
+    # rknn-toolkit2 simulator: feeding the identical tensor as NCHW vs. as a
+    # transposed NHWC array (with the matching data_format in engines.py) gives
+    # bit-identical output (max diff 0.0) - this is a memory-layout hint, not a
+    # numeric change, so det_postprocess's math below is untouched.
+    img = np.expand_dims(img, 0)      # NHWC (canvas is already HWC)
     img = np.ascontiguousarray(img, dtype=np.float32)
 
     meta = {"src_h": h0, "src_w": w0, "resize_h": resize_h, "resize_w": resize_w}
@@ -342,14 +349,16 @@ def rec_preprocess(crop_bgr: np.ndarray) -> np.ndarray:
     resized_w = max(resized_w, 1)
 
     resized_image = cv2.resize(crop_bgr, (resized_w, imgH))
-    resized_image = resized_image.astype("float32")
-    resized_image = resized_image.transpose((2, 0, 1)) / 255  # CHW - BGR kanal sirasi korunur
+    resized_image = resized_image.astype("float32") / 255  # HWC - BGR kanal sirasi korunur
     resized_image -= 0.5
     resized_image /= 0.5
 
-    padding_im = np.zeros((3, imgH, imgW), dtype=np.float32)
-    padding_im[:, :, 0:resized_w] = resized_image
-    padding_im = np.expand_dims(padding_im, 0)  # NCHW
+    # NHWC (bkz. det_preprocess'in ayni notu) - padding_im (H, W, 3) kaliyor,
+    # yeniden boyutlanan icerik kendi ilk resized_w sutununa CHW transpose
+    # olmadan yaziliyor.
+    padding_im = np.zeros((imgH, imgW, 3), dtype=np.float32)
+    padding_im[:, 0:resized_w, :] = resized_image
+    padding_im = np.expand_dims(padding_im, 0)  # NHWC
     return np.ascontiguousarray(padding_im, dtype=np.float32)
 
 # ---------------------------------------------------------------------------

@@ -13,7 +13,7 @@ HSV/ROI-Merge/profiling katmanında.
 | Dosya | Ne işe yarar |
 |---|---|
 | `models/det_pp_en.rknn` | Detection modeli (`en_PP-OCRv3_det_infer` - PC'nin `lang="en"` ile kullandığı AYNI checkpoint, PaddleOCR'da "en" için v4 detection modeli yayınlanmadığı için v3, FP16, sabit 1×3×960×960 giriş) - kendi `model_conversion/paddle_to_onnx.py`+`onnx_to_rknn.py` zincirimizle export edildi, Paddle-native ile karşılaştırıldığında max fark 7.8e-5 (bkz. "2026-07-22" değişiklik geçmişi) |
-| `models/rec_pp_en.rknn` | Recognition modeli (`en_PP-OCRv4_rec_infer` - PC ile AYNI checkpoint, FP16, sabit **1**×3×48×320 giriş - batch=1, "önce doğruluk" fazı gereği). **Kaynak: `deepghs/paddleocr` HuggingFace reposundaki hazır `.onnx`** (`rec/en_PP-OCRv4_rec/model.onnx`), kendi `paddle2onnx` export'umuz DEĞİL - bkz. "2026-07-22" değişiklik geçmişi: kendi export'umuzda gerçek, kaynağı tam tespit edilemeyen bir sayısal sapma vardı (Paddle-native ile karşılaştırıldığında bazı karakterlerde güven skoru 0.99→0.5 civarına düşüyordu), bu hazır model ise Paddle-native ile 1.14e-5 farkla (makine hassasiyetinde) eşleşiyor |
+| `models/rec_pp_en.rknn` | Recognition modeli (`en_PP-OCRv4_rec_infer` - PC ile AYNI checkpoint, FP16, sabit **8**×3×48×320 giriş - batch=8, performans fazında geri alındı). **Kaynak: `deepghs/paddleocr` HuggingFace reposundaki hazır `.onnx`** (`rec/en_PP-OCRv4_rec/model.onnx`), kendi `paddle2onnx` export'umuz DEĞİL - bkz. "2026-07-22" değişiklik geçmişi: kendi export'umuzda gerçek, kaynağı tam tespit edilemeyen bir sayısal sapma vardı (Paddle-native ile karşılaştırıldığında bazı karakterlerde güven skoru 0.99→0.5 civarına düşüyordu), bu hazır model ise Paddle-native ile 1.14e-5 farkla (makine hassasiyetinde) eşleşiyor - batch=8'e yeniden export edildikten sonra da 57/57 kutuda birebir aynı metni üretmeye devam ettiği doğrulandı |
 | `models/en_dict.txt` | Recognition karakter sözlüğü (CTC decode için gerekli - PaddleOCR'ın kendi `ppocr/utils/en_dict.txt`'i, `rec_pp_en.rknn` ile AYNI checkpoint'in sözlüğü - `deepghs/paddleocr`'ın kendi `dict.txt`'i ile bayt-bayt özdeş olduğu doğrulandı; `load_char_dict()` PaddleOCR'ın `use_space_char=True` davranışını taklit edip sona bir boşluk karakteri ekler, bkz. `infer_hsv_onnx_video.py`) |
 | `pp_ocr_pre_post.py` | Preprocessing/postprocessing fonksiyonları (export sırasında kullanılanla BİREBİR aynı olmalı — değiştirme) |
 | `hsv_mask.py` | HSV renk maskeleme (ana projenin `color_masks.py`'siyle aynı eşikler: green/yellow/white/red) |
@@ -86,14 +86,20 @@ toplamı olarak raporlanmak zorundaydı.
 `--profile` verilmese bile `Vitals: {...}` satırı her karede yazdırılır - profiling'den
 bağımsız.
 
-## rec.rknn artık sabit batch=1 (2026-07-22'de batch=8'den geri alındı)
+## rec.rknn artık sabit batch=8 (performans fazında geri alındı)
 
 `REC_BATCH_SIZE` (`infer_hsv_onnx_video.py`) ve `REC_BATCH_SIZE_DEFAULT` (`engines.py`)
-artık **1** - "önce doğruluk, sonra performans" fazı gereği, ROI'ler recognition'a
-TEK TEK gönderiliyor, batch YOK. `recognize_batched()` fonksiyonu değişmedi - batch=1
-ile doğal olarak tek-tek-işleme'ye dönüşüyor, ayrı bir kod yolu eklenmedi.
-`../model_conversion/paddle_to_onnx.py`/`onnx_to_rknn.py`'nin `--rec-batch` parametresi
-hâlâ var (performans fazında tekrar kullanılacak) ama varsayılanı artık 1.
+artık **8** - "önce doğruluk" fazı (batch=1) doğrulandıktan sonra performans fazında
+geri alındı (bkz. aşağıdaki "Düzeltme geçmişi (2026-07-22, performans fazı)"). ROI'ler
+8'lik sabit parçalara bölünüp recognition'a öyle gönderiliyor; 8'e tam bölünmeyen son
+parça sıfır-dolgu (dummy) kırpmalarla tamamlanıyor (dummy satırların çıktısı atılıyor).
+`recognize_batched()` fonksiyonu HİÇ değişmedi - bu mantık zaten oradaydı (daha önceki,
+kaynağı hatalı bir rec modeliyle denenmiş, sonra batch=1'e geri alınmış bir denemeden
+kalma), sadece `REC_BATCH_SIZE` sabiti değişti. `../model_conversion/paddle_to_onnx.py`/
+`onnx_to_rknn.py`'nin `--rec-batch` parametresi hâlâ var ama artık `rec_pp_en.rknn`
+kendi `paddle2onnx` export'umuzdan değil, `deepghs/paddleocr`'dan geliyor (bkz. yukarıdaki
+"İçerik" tablosu) - bu iki script sadece `det_pp_en.rknn`'i yeniden üretmek istersen
+kullanışlı.
 
 ```bash
 pip install opencv-python numpy   # ekran yoksa: opencv-python-headless
@@ -114,6 +120,7 @@ python3 infer_hsv_onnx_video.py --engine board \
 - `--video 0` → USB/CSI kamera; video dosyası yolu da verilebilir.
 - `--no-display` → ekran/GUI yoksa (SBC headless); ekran varsa kaldırıp `q` ile çıkış, `space` ile duraklat, `1-5` ile renk kanalı aç/kapa kullanabilirsin.
 - `--save output.mp4` → sonucu dosyaya kaydetmek istersen.
+- `--core auto|all` → sadece `--engine board` için: RK3576'nin 2 NPU core'undan `auto` (varsayılan, runtime kendi seçer) veya `all` (ikisi de) - bkz. "Düzeltme geçmişi (2026-07-22, performans fazı)".
 
 ## Düzeltme geçmişi (2026-07-16)
 
@@ -225,6 +232,83 @@ boyutluydu, buna ihtiyaç duymuyordu).
   ayarlamak gerekebilir (ana projenin Tperi için yaptığı gibi - dikkat: o ayarlama HR'yi
   düzeltirken Tperi'yi bozabilir, tek kare değil TAM VİDEO üzerinde ölçülmesi şart) - bu turda
   denenmedi, sonraki bir tur için açık bırakıldı.
+
+## Düzeltme geçmişi (2026-07-22, performans fazı) - NHWC, batch=8, multi-core NPU
+
+"Önce doğruluk" fazı (yukarıdaki "batch=1'e dönüş + tam doğrulama zinciri" bölümü)
+tamamlanıp doğrulandıktan sonra, AYNI GÜN içinde, doğruluğu koruyarak FPS
+optimizasyonu fazı uygulandı. HSV/ROI Merge/crop/OCR-sonuç-birleştirme mantığına
+DOKUNULMADI - sadece tensor bellek düzeni, recognition batch boyutu ve NPU
+core seçimi değişti.
+
+**1) NHWC/NCHW uyumsuzluğu giderildi.** `pp_ocr_pre_post.py::det_preprocess`/
+`rec_preprocess` artık NCHW değil **NHWC** tensor üretiyor (`.transpose(2,0,1)`
+adımı kaldırıldı, sayısal değerler AYNI - sadece eksen sırası değişti).
+`engines.py`'deki tüm `.inference(data_format=...)` çağrıları `"nchw"`'dan
+`"nhwc"`'ye çevrildi. Neden: RKNN'in NPU'su convolution'ları native olarak
+NHWC'de çalıştırıyor - NCHW beslemek, `rknn-toolkit2`'nin her `.inference()`
+çağrısında CPU tarafında ekstra bir transpose yapmasına yol açıyordu ("input
+need NHWC data format, but NCHW set" uyarısının kök nedeni). WSL `rknn`
+env'inde doğrulandı: aynı mantıksal tensörü NCHW+`"nchw"` ile de NHWC+`"nhwc"`
+ile de besleyince RKNN-sim çıktısı bit-bit aynı (rastgele veriyle max fark
+`0.0`); gerçek video verisiyle de hem detection (max fark 7.8e-05'lik Paddle-
+native referansla tutarlı) hem recognition (57/57 kutu, 0 uyuşmazlık) hem de
+tam-video benchmark (664 kare - her alanda birebir aynı doğruluk: NBP %97.6,
+Pulse %92.2, etCO2 %79.7, awRR %86.9, Tperi %84.5, HR %48.0, SpO2 %0.0)
+değişmeden kaldı.
+
+**2) Recognition batch=8'e geri alındı.** `REC_BATCH_SIZE`/`REC_BATCH_SIZE_DEFAULT`
+1'den 8'e çıkarıldı. `deepghs/paddleocr` kaynaklı, zaten doğrulanmış rec ONNX'i
+(`rec_deepghs.onnx`, dinamik giriş boyutlu) bu kez `input_size_list=[[8,3,48,320]]`
+ile RKNN'e yeniden export edildi (aynı yöntem: FP16, `do_quantization=False`,
+`mean_values`/`std_values=None`). `recognize_batched()` zaten (daha önceki,
+kaynağı hatalı bir rec modeliyle denenmiş batch=8 girişiminden kalma) 8'lik
+sabit parçalara bölme/sıfır-dolgu/dummy-atma mantığını içeriyordu - kod
+DEĞİŞMEDİ, sadece sabit değişti. Doğrulama: 57 kutunun tamamı 8'li gruplara
+bölünüp (son grup 1 gerçek + 7 dummy) Paddle-native referansla karşılaştırıldı,
+0 uyuşmazlık; tam-video benchmark yine her alanda birebir aynı doğruluğu verdi.
+
+**3) Multi-core NPU desteği eklendi.** RK3576'nin 2 NPU çekirdeği var (6 TOPS
+toplam). `BoardEngine`'e `core: "auto"|"all"` parametresi eklendi -
+`RKNNLite.init_runtime(core_mask=RKNNLite.NPU_CORE_ALL veya NPU_CORE_AUTO)`.
+`--core` CLI bayrağı hem `infer_hsv_onnx_video.py`'ye hem `benchmark_board.py`'ye
+eklendi. **Bu WSL makinesinde `rknnlite` kurulu olmadığı için (sadece kartta
+kurulur) bu değişiklik burada TEST EDİLEMEDİ** - kartta çalıştırıp doğrulaman
+gerekiyor (bkz. aşağıdaki komutlar). `NPU_CORE_ALL`, RK3576'ya özel olası
+yanlış bir sabit adı varsaymamak için (örn. RK3588'in 3-çekirdekli
+`NPU_CORE_0_1_2`'si gibi platforma özel isimlere bağlı kalınmadı) bilerek
+tercih edildi - rknnlite'ın çok-çekirdekli her platformda tutarlı bulunan bir
+sabiti. **"all" her zaman daha hızlı olmayabilir** - bu kadar küçük iki model
+için birden fazla çekirdeğe bölmenin senkronizasyon maliyeti kazanılan
+paralellikten fazla olabilir; gerçek ölçüm şart, varsayılan olarak "all"a
+geçmeden önce iki modu da ölç.
+
+**Kartta doğrulama komutları (Task 3'ün asıl testi, WSL'de yapılamadı):**
+
+```bash
+# core=auto (varsayılan)
+python3 infer_hsv_onnx_video.py --engine board --video "MH Vitals.mp4" \
+    --det-model ./models/det_pp_en.rknn --rec-model ./models/rec_pp_en.rknn \
+    --char-dict ./models/en_dict.txt --core auto --profile --no-display
+
+# core=all (2 NPU çekirdeği)
+python3 infer_hsv_onnx_video.py --engine board --video "MH Vitals.mp4" \
+    --det-model ./models/det_pp_en.rknn --rec-model ./models/rec_pp_en.rknn \
+    --char-dict ./models/en_dict.txt --core all --profile --no-display
+
+# ikisinin de doğruluğunu ground_truth.csv'ye karşı kontrol et
+python3 benchmark_board.py --engine board --core auto \
+    --det-model ./models/det_pp_en.rknn --rec-model ./models/rec_pp_en.rknn \
+    --char-dict ./models/en_dict.txt --video "MH Vitals.mp4" --output board_final.csv
+```
+
+Beklenti: `board_final.csv`'deki alan-bazlı doğruluk, WSL `rknn-sim`'deki
+sayılarla (yukarıdaki tablo) yakın olmalı (FP16 simülatör ile gerçek FP16 NPU
+birebir aynı olmayabilir ama büyük bir fark gösterirse bu, simülatörün
+yakalayamadığı yeni bir bilgidir - simülatör sayılarını sorgulamadan doğru
+kabul etme). `--profile`'ın çıkış özetindeki FPS, bu üç optimizasyonun
+GERÇEK etkisini gösterecek ilk ölçüm - WSL simülatörü gerçek NPU hızını
+yansıtmaz, bu yüzden performans iddiası burada değil, kartta doğrulanır.
 
 ## Dikkat edilmesi gerekenler
 
