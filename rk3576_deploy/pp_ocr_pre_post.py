@@ -30,7 +30,22 @@ from shapely.geometry import Polygon
 # ---------------------------------------------------------------------------
 # 0) Constants (Export and Inference Parameters)
 # ---------------------------------------------------------------------------
-DET_INPUT_SHAPE = (960, 960)  # (H, W) - Const dimensions for RKNN deployment (letterbox padding is applied)
+# (H, W) - Const dimensions for RKNN deployment (letterbox padding is applied).
+# 2026-07-22 perf pass: was (960, 960) - a square canvas wastes ~44% of its
+# pixels as black letterbox padding on this project's actual 1280x720 (16:9)
+# footage (scale=min(960/720,960/1280)=0.75 -> content only fills 960x540 of
+# the 960x960 canvas). Changed to (544, 960) - still a multiple of 32 (the
+# DB backbone's stride requirement), sized to fit this footage's real aspect
+# ratio (960x540 content fits inside 960x544 with only 4 rows of padding,
+# under 1% waste). The det model was re-exported/re-converted at this new
+# input shape (model_conversion/paddle_to_onnx.py + onnx_to_rknn.py
+# --det-input-shape 544 960) and requalified end to end (Paddle-native vs
+# ONNX vs RKNN-sim numeric equivalence + full-video benchmark accuracy) -
+# see docs/superpowers/plans/2026-07-22-rk3576-fps-optimization.md.
+# If you point this pipeline at a different, non-16:9 video source, this
+# shape will still work correctly (the letterbox math handles any aspect
+# ratio) - it just won't be maximally tight for that source.
+DET_INPUT_SHAPE = (544, 960)
 REC_INPUT_SHAPE = (48, 320)   # (H, W) - Const dimensions for RKNN deployment (letterbox padding is applied)
 
 DET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)  # BGR channel order (PaddleOCR uses BGR, not RGB)

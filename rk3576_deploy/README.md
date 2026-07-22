@@ -12,7 +12,7 @@ HSV/ROI-Merge/profiling katmanında.
 
 | Dosya | Ne işe yarar |
 |---|---|
-| `models/det_pp_en.rknn` | Detection modeli (`en_PP-OCRv3_det_infer` - PC'nin `lang="en"` ile kullandığı AYNI checkpoint, PaddleOCR'da "en" için v4 detection modeli yayınlanmadığı için v3, FP16, sabit 1×3×960×960 giriş) - kendi `model_conversion/paddle_to_onnx.py`+`onnx_to_rknn.py` zincirimizle export edildi, Paddle-native ile karşılaştırıldığında max fark 7.8e-5 (bkz. "2026-07-22" değişiklik geçmişi) |
+| `models/det_pp_en.rknn` | Detection modeli (`en_PP-OCRv3_det_infer` - PC'nin `lang="en"` ile kullandığı AYNI checkpoint, PaddleOCR'da "en" için v4 detection modeli yayınlanmadığı için v3, FP16, sabit **1×3×544×960** giriş - 2026-07-22 performans fazında 960×960'dan küçültüldü, letterbox israfını azaltmak için, bkz. aşağıdaki "performans fazı" değişiklik geçmişi) - kendi `model_conversion/paddle_to_onnx.py`+`onnx_to_rknn.py` zincirimizle export edildi, Paddle-native ile karşılaştırıldığında max fark 5.05e-5 |
 | `models/rec_pp_en.rknn` | Recognition modeli (`en_PP-OCRv4_rec_infer` - PC ile AYNI checkpoint, FP16, sabit **8**×3×48×320 giriş - batch=8, performans fazında geri alındı). **Kaynak: `deepghs/paddleocr` HuggingFace reposundaki hazır `.onnx`** (`rec/en_PP-OCRv4_rec/model.onnx`), kendi `paddle2onnx` export'umuz DEĞİL - bkz. "2026-07-22" değişiklik geçmişi: kendi export'umuzda gerçek, kaynağı tam tespit edilemeyen bir sayısal sapma vardı (Paddle-native ile karşılaştırıldığında bazı karakterlerde güven skoru 0.99→0.5 civarına düşüyordu), bu hazır model ise Paddle-native ile 1.14e-5 farkla (makine hassasiyetinde) eşleşiyor - batch=8'e yeniden export edildikten sonra da 57/57 kutuda birebir aynı metni üretmeye devam ettiği doğrulandı |
 | `models/en_dict.txt` | Recognition karakter sözlüğü (CTC decode için gerekli - PaddleOCR'ın kendi `ppocr/utils/en_dict.txt`'i, `rec_pp_en.rknn` ile AYNI checkpoint'in sözlüğü - `deepghs/paddleocr`'ın kendi `dict.txt`'i ile bayt-bayt özdeş olduğu doğrulandı; `load_char_dict()` PaddleOCR'ın `use_space_char=True` davranışını taklit edip sona bir boşluk karakteri ekler, bkz. `infer_hsv_onnx_video.py`) |
 | `pp_ocr_pre_post.py` | Preprocessing/postprocessing fonksiyonları (export sırasında kullanılanla BİREBİR aynı olmalı — değiştirme) |
@@ -309,6 +309,46 @@ yakalayamadığı yeni bir bilgidir - simülatör sayılarını sorgulamadan do�
 kabul etme). `--profile`'ın çıkış özetindeki FPS, bu üç optimizasyonun
 GERÇEK etkisini gösterecek ilk ölçüm - WSL simülatörü gerçek NPU hızını
 yansıtmaz, bu yüzden performans iddiası burada değil, kartta doğrulanır.
+
+## Düzeltme geçmişi (2026-07-22, CPU-tarafı optimizasyonlar + canvas boyutu)
+
+Gerçek kart profiling verisi (`Detection Preprocess: 51.92ms`, `Recognition Inference: ~100ms/batch`, `NPU Core0: %42, Core1: %0`) üzerinden yapılan detaylı performans analizinin ardından uygulanan CPU-tarafı ve model-şekli optimizasyonları.
+
+**1) `det_preprocess`: canvas yeniden kullanımı + tek geçişli normalize.**
+`pp_ocr_pre_post.py::det_preprocess`, eskiden HER KAREDE yeni bir `np.zeros(960,960,3)` (~11MB) allocate ediyordu ve normalize işlemini 3 ayrı tam-array geçişinde yapıyordu (`/255`, `-MEAN`, `/STD`). Artık:
+- Letterbox canvas'ı modül-seviyesinde BİR KEZ allocate edilip yeniden kullanılıyor (`_det_canvas`/`_det_last_resize`) - sabit video/kamera çözünürlüğünde letterbox padding alanı hiçbir zaman yeniden sıfırlanmıyor, sadece resize boyutları GERÇEKTEN değişirse (örn. farklı bir video kaynağı) sıfırlanıyor.
+- Normalize `canvas * DET_SCALE - DET_SHIFT` (önceden hesaplanmış sabitler) ile TEK geçişe indirildi - eski 3-geçişli formülle matematiksel olarak AYNI, sadece kayan-nokta işlem sırası farklı (doğrulandı: max fark `4.77e-07`, DB eşiği kararını etkilemesi için gereken `~1e-3` seviyesinin çok altında).
+- `ascontiguousarray` çağrısı KONTROL EDİLDİ - array zaten contiguous olduğu için bu çağrı zaten no-op'tu (kopya yapmıyordu), kaldırılmadı çünkü kaldırmanın gerçek bir kazancı yok.
+
+**2) `recognize_batched`: `np.concatenate` kaldırıldı.**
+Eskiden her kırpma kendi `(1,H,W,3)` array'ine önişlenip bir listeye ekleniyor, sonra `np.concatenate` TÜM 8 array'i İKİNCİ KEZ kopyalayarak tek batch tensörüne birleştiriyordu. `rec_preprocess` artık opsiyonel bir `out=` parametresi alıyor - `recognize_batched`, paylaşılan batch buffer'ının kendi dilimine DOĞRUDAN yazıyor, concatenate'in o ikinci tam-kopyası tamamen elendi. Eksik kalan son parçada (chunk REC_BATCH_SIZE'dan küçükse) buffer tamamen sıfırlanıyor; `rec_preprocess`'in kendi iç tail-temizlemesi de her YAZILAN slottaki eski (daha geniş bir önceki kırpmadan kalma) artıkları temizliyor.
+
+Bu iki değişiklik tam-video benchmark'ta doğruluğu (pratikte) hiç etkilemedi - Pulse/awRR'de tek bir karede ±1 sayım farkı (eşik sınırında duran bir güven skorunun float yuvarlamasıyla nadiren diğer tarafa düşmesi), geri kalan her alan bit-bit aynı.
+
+**3) Detection canvas'ı 960×960'dan 544×960'a küçültüldü.**
+Bu projenin gerçek görüntüsü (1280×720, 16:9) kare bir 960×960 canvas'a sığdırılınca içerik sadece 960×540'ı dolduruyor - kalan **%43.75'lik alan boşa harcanan siyah letterbox padding**. `544×960` (hâlâ 32'nin katı - DB backbone'un stride gereksinimi) bu footage'ın gerçek en-boy oranına göre seçildi (960×540 içerik, 960×544 canvas'a <%1 israfla sığıyor) - toplam piksel sayısı **%43 azaldı**.
+
+Model `model_conversion/paddle_to_onnx.py`+`onnx_to_rknn.py` ile (`--det-input-shape 544 960`) yeniden export edilip WSL'de tam zincir doğrulandı: Paddle-native↔ONNX max fark `5.05e-05`, Paddle-native↔RKNN-sim max fark `0.43` (önceki 960×960 build'iyle aynı mertebede FP16 gürültüsü), üç motor da aynı karede **58 kutu** buluyor.
+
+**Tam-video benchmark sonucu - KARIŞIK, net bir kazanç DEĞİL:**
+
+| Alan | 960×960 (eski) | 544×960 (yeni) |
+|---|---|---|
+| Tperi | 84.5% | **90.7%** (+6.2pp) |
+| HR | 48.0% | **51.8%** (+3.8pp) |
+| Pulse | 92.3% | 92.3% |
+| SpO2 | 0.0% | 0.0% |
+| NBP | 97.6% | 97.0% (-0.6pp) |
+| awRR | 86.8% | **83.2%** (-3.6pp) |
+| etCO2 | 79.7% | **74.3%** (-5.4pp) |
+| **Toplam (7 alan)** | **%69.27** (3081/4448) | **%69.20** (3078/4448) |
+
+Toplam doğruluk pratikte AYNI (fark %0.07, gürültü seviyesinde) - kazanç yok, sadece hatalar alanlar arasında yeniden dağılmış (tam olarak ana projenin `DB_BOX_THRESH` notunun uyardığı türden bir etki: bir tarafı düzeltirken diğerini bozuyor). **Kullanıcı, Tperi/HR'nin awRR/etCO2'den daha öncelikli olduğuna karar vererek 544×960'da kalınmasını istedi** - bu bilinçli bir tercih, "performansı doğruluk pahasına iyileştirdik" DEĞİL (aggregate doğruluk değişmedi, sadece hangi alanların iyi çalıştığı değişti). Farklı bir önceliklendirme gerekirse `model_conversion/onnx_to_rknn.py --det-input-shape 960 960` ile eski haline dönülebilir (WSL'de `rknn_out/det_pp_en.rknn`'in eski 960×960 build'i hâlâ mevcut değilse yeniden export edilmesi gerekir).
+
+**Henüz uygulanmayan/beklemede olan optimizasyonlar (aynı analiz turundan):**
+- **`--core all` testi** - kod hazır (bkz. yukarıdaki "NHWC, batch=8, multi-core NPU" bölümü), kartta ölçülmesi gerekiyor.
+- **Zero-copy API (`create_mem`/`set_io_mem`)** - `rknn-toolkit2`'nin PC-tarafı API'sinde (aynı SDK ailesi) bu metodlar YOK; board-only `rknnlite`'a özel olabilir ya da bu SDK sürümünde mevcut olmayabilir. Tahminle kod yazılmadı - kartta `dir(RKNNLite)` çıktısı görülmeden entegre edilemez.
+- **RGA entegrasyonu** ve **INT8 quantization** - ayrı, daha büyük efor gerektiren optimizasyonlar, bu turda uygulanmadı.
 
 ## Dikkat edilmesi gerekenler
 

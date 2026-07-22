@@ -30,7 +30,8 @@ Default input dimensions (SAME as models running on the card):
 import argparse
 from pathlib import Path
 
-DET_INPUT_SHAPE = (960, 960)   # (H, W)
+# bkz. paddle_to_onnx.py'nin ayni sabitinin notu (2026-07-22 perf pass, letterbox israfi)
+DET_INPUT_SHAPE = (544, 960)   # (H, W)
 REC_INPUT_SHAPE = (48, 320)    # (H, W)
 REC_BATCH_DEFAULT = 8
 

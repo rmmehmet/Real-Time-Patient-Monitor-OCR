@@ -43,7 +43,12 @@ import subprocess
 import sys
 from pathlib import Path
 
-DET_INPUT_SHAPE = (960, 960)   # (H, W)
+# 2026-07-22 perf pass: 960x960 wasted ~44% of its pixels as black letterbox
+# padding on this project's actual 1280x720 (16:9) footage. 544x960 (still a
+# multiple of 32) fits that footage tightly (<1% waste) - see rk3576_deploy/
+# pp_ocr_pre_post.py::DET_INPUT_SHAPE's note for the full requalification
+# writeup. Override with --det-input-shape for a different-aspect-ratio source.
+DET_INPUT_SHAPE = (544, 960)   # (H, W)
 REC_INPUT_SHAPE = (48, 320)    # (H, W)
 REC_BATCH_DEFAULT = 8
 
