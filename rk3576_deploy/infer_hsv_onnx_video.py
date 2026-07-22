@@ -293,7 +293,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--rec-model", required=True, help="engine=onnx/rknn-sim -> rec.onnx; engine=board -> rec.rknn")
     parser.add_argument("--char-dict", required=True, help="latin_dict.txt / ppocr_keys_v1.txt")
     parser.add_argument(
-        "--core", choices=["auto", "all"], default="auto",
+        "--core", choices=["auto", "0", "1", "2", "0_1", "0_1_2", "all"], default="auto",
         help="Sadece --engine board icin: RK3576'nin NPU core secimi (bkz. engines.py::BoardEngine)",
     )
     parser.add_argument("--save", default=None, help="Kaydedilecek .mp4 yolu (opsiyonel)")

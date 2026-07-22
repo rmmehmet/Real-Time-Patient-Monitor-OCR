@@ -114,15 +114,41 @@ class BoardEngine:
     simulator'da calismamasi) burada YOK - rknnlite tam olarak bunun icin var:
     onceden build edilmis .rknn dosyasini oldugu gibi NPU'da calistirir.
 
-    core: "auto" (varsayilan, tek modelin hangi coredan calisacagina runtime
-    karar verir) veya "all" (RK3576'nin 2 NPU corundan ikisini de kullanir).
-    rknnlite paketi bu WSL makinesinde kurulu olmadigi icin (sadece kartta
-    kurulur) "all" secenegi burada test EDILEMEDI - kartta once "auto" ile
-    mevcut FPS'i olcup sonra "all" ile karsilastir; "all" HER ZAMAN daha hizli
-    olmayabilir (bu kadar kucuk iki modeli birden fazla corea bolmenin
-    senkronizasyon maliyeti, kazandigi paralellikten fazla olabilir) - bu
-    yuzden gercek olcum sart, varsayilani korumakla yetinme.
+    core: 2026-07-22'de kartta `dir(RKNNLite)` ile DOGRULANDI (rknn-toolkit-lite2
+    2.3.2, commit 1482e03) - su NPU_CORE_* sabitleri gercekten mevcut:
+    NPU_CORE_0, NPU_CORE_1, NPU_CORE_2, NPU_CORE_0_1, NPU_CORE_0_1_2,
+    NPU_CORE_ALL, NPU_CORE_AUTO. Resmi RK3576 datasheet'i NPU'yu TEK blok
+    olarak cizip cekirdek sayisi vermiyor (RK3588'in datasheet'lerindeki gibi
+    ayri Core0/1/2 kutulari yok) - bu yuzden fiziksel cekirdek sayisi belgeden
+    degil, kullanicinin kendi board profiling'inden (Core0 + Core1 kullanim
+    yuzdesi raporlayan bir izleme araci - en az 2 gercek cekirdek oldugunun
+    ampirik kaniti) cikarildi. NPU_CORE_2/NPU_CORE_0_1_2'nin gercekten
+    3. bir fiziksel cekirdege mi karsilik geldigi, yoksa SDK'nin RK3588 ile
+    paylastigi enum yuzeyinde bir kalintı mi oldugu KARTTA denenmeden
+    bilinemez.
+
+    Pipeline hala tamamen SENKRON (det bitmeden rec baslamiyor, hicbir zaman
+    ayni anda iki inference calismiyor) - bu yuzden det/rec'i FARKLI
+    core'lara pinlemenin (orn. det=NPU_CORE_0, rec=NPU_CORE_1) su anki
+    mimaride HICBIR faydasi yok (bu, gercek paralellik icin pipelining/
+    threading gerektirir - kapsam disi, mimari degismeyecek). Bunun yerine
+    HER IKI motora da AYNI cok-cekirdekli mask veriliyor - "0_1" gibi bir
+    mask, TEK bir modelin TEK bir inference cagrisini birden fazla corea
+    ICTEN boler (data-parallel), pipeline'in senkron kalmasindan bagimsiz
+    calisir. "all"/"0_1"/"0_1_2" HER ZAMAN daha hizli olmayabilir (kucuk
+    modelleri birden fazla corea bolmenin senkronizasyon maliyeti,
+    kazandigi paralellikten fazla olabilir) - gercek olcum sart.
     """
+
+    _CORE_MASK_NAMES = {
+        "auto": "NPU_CORE_AUTO",
+        "0": "NPU_CORE_0",
+        "1": "NPU_CORE_1",
+        "2": "NPU_CORE_2",
+        "0_1": "NPU_CORE_0_1",
+        "0_1_2": "NPU_CORE_0_1_2",
+        "all": "NPU_CORE_ALL",
+    }
 
     def __init__(self, det_rknn: str, rec_rknn: str, core: str = "auto"):
         from rknnlite.api import RKNNLite
@@ -131,20 +157,16 @@ class BoardEngine:
         self.det = self._load(RKNNLite, det_rknn, core_mask)
         self.rec = self._load(RKNNLite, rec_rknn, core_mask)
 
-    @staticmethod
-    def _resolve_core_mask(RKNNLite, core: str):
-        """"all" -> RKNNLite.NPU_CORE_ALL (RK3576'nin 2 corunun ikisi de),
-        "auto" -> RKNNLite.NPU_CORE_AUTO (varsayilan, runtime kendi secer).
-        NPU_CORE_ALL, rknnlite'in RK3588'in 3-coreluk NPU_CORE_0_1_2 gibi
-        platforma-ozel sabitlerine bagli kalmadan her cok-cekirdekli
-        platformda tutarli sekilde bulunan bir sabit oldugu icin tercih
-        edildi - bilerek RK3576'ya ozel bir sabit adi (orn. NPU_CORE_0_1)
-        varsayilmadi, cunku bu WSL makinesinde rknnlite kurulu olmadigindan
-        dogrulanamadi.
-        """
-        if core == "all":
-            return RKNNLite.NPU_CORE_ALL
-        return RKNNLite.NPU_CORE_AUTO
+    @classmethod
+    def _resolve_core_mask(cls, RKNNLite, core: str):
+        """core CLI degerini (bkz. _CORE_MASK_NAMES) karsilik gelen
+        RKNNLite.NPU_CORE_* sabitine cevirir - 2026-07-22'de kartta
+        dogrulanan gercek sabit adlariyla (bkz. sinif docstring'i)."""
+        try:
+            attr_name = cls._CORE_MASK_NAMES[core]
+        except KeyError:
+            raise ValueError(f"Bilinmeyen --core degeri: {core!r} (secenekler: {sorted(cls._CORE_MASK_NAMES)})")
+        return getattr(RKNNLite, attr_name)
 
     @staticmethod
     def _load(RKNNLite, path: str, core_mask):

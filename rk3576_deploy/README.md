@@ -350,6 +350,72 @@ Toplam doğruluk pratikte AYNI (fark %0.07, gürültü seviyesinde) - kazanç yo
 - **Zero-copy API (`create_mem`/`set_io_mem`)** - `rknn-toolkit2`'nin PC-tarafı API'sinde (aynı SDK ailesi) bu metodlar YOK; board-only `rknnlite`'a özel olabilir ya da bu SDK sürümünde mevcut olmayabilir. Tahminle kod yazılmadı - kartta `dir(RKNNLite)` çıktısı görülmeden entegre edilemez.
 - **RGA entegrasyonu** ve **INT8 quantization** - ayrı, daha büyük efor gerektiren optimizasyonlar, bu turda uygulanmadı.
 
+## Düzeltme geçmişi (2026-07-22, NPU core_mask netleştirme + zero-copy kapatıldı)
+
+FPS ≈2.7, `Detection Inference ≈75ms`, `Recognition Inference ≈157ms (2 batch)`,
+`NPU Core0: ~%48, Core1: %0` profiling verisi üzerine RK3576'nın gerçek NPU
+mimarisi araştırıldı - **varsayım yapılmadı**, hem resmi Rockchip datasheet'i
+hem de kartın kendi SDK'sı incelendi.
+
+**Resmi datasheet (rock-chips.com, RK3576 Brief Datasheet V1.2) belirsiz:**
+blok diyagramında NPU TEK kutu olarak çiziliyor ("RKNN High Performance NPU",
+6 TOPS@INT8) - RK3588'in datasheet'lerindeki gibi ayrı Core0/1/2 kutuları YOK,
+çekirdek sayısı hiç belirtilmiyor.
+
+**Kartın kendi SDK'sı kesin cevabı verdi** (`dir(RKNNLite)`, rknn-toolkit-lite2
+2.3.2, commit 1482e03):
+```
+NPU_CORE_0, NPU_CORE_1, NPU_CORE_2, NPU_CORE_0_1, NPU_CORE_0_1_2, NPU_CORE_ALL, NPU_CORE_AUTO
+```
+Bu, RK3588 ile AYNI enum yüzeyi (Rockchip bu Python binding'lerini RK35xx
+ailesinde paylaşıyor). Kullanıcının kendi board profiling'i (Core0 + Core1
+kullanım yüzdesi raporlanıyor) en az **2 gerçek fiziksel çekirdek** olduğunu
+ampirik olarak doğruluyor; `NPU_CORE_2`/`NPU_CORE_0_1_2`'nin gerçek bir 3.
+çekirdeğe mi karşılık geldiği, yoksa SDK'nın RK3588 ile paylaştığı enum
+yüzeyinde bir kalıntı mı olduğu KARTTA denenmeden bilinemez.
+
+**Zero-copy API (`create_mem`/`set_io_mem`) kesin olarak KAPALI** - `dir(RKNNLite)`
+çıktısında `mem`/`io` içeren HİÇBİR metod yok. Önceki turda "belirsiz, kartta
+denenmeden bilinemez" denmişti - artık kesin: bu SDK sürümünde bu API mevcut
+değil, uygulanamaz.
+
+**`engines.py::BoardEngine` genişletildi** - `_resolve_core_mask` artık
+DOĞRULANAN tüm sabitleri destekliyor (`--core auto|0|1|2|0_1|0_1_2|all`).
+Pipeline hâlâ tamamen SENKRON (det bitmeden rec başlamıyor, mimari
+değişmedi) - bu yüzden det/rec'i FARKLI core'lara pinlemek (paralellik
+gerektirir, bu turda kapsam dışı) yerine, HER İKİ motora da AYNI çok-
+çekirdekli mask veriliyor: `"0_1"` gibi bir mask, TEK bir modelin TEK bir
+inference çağrısını (det VEYA rec, hangisi o an çalışıyorsa) birden fazla
+çekirdeğe İÇTEN böler (data-parallel) - pipeline'ın senkron kalmasından
+bağımsız çalışır, mimariye dokunmaz.
+
+**Kartta test sırası (öncelik sırasına göre, her birinde `--profile` ile FPS +
+`benchmark_board.py` ile doğruluk ölç):**
+
+```bash
+# 1) mevcut durum (auto) - referans
+python3 infer_hsv_onnx_video.py --engine board --video "MH Vitals.mp4" \
+    --det-model ./models/det_pp_en.rknn --rec-model ./models/rec_pp_en.rknn \
+    --char-dict ./models/en_dict.txt --core auto --profile --no-display
+
+# 2) 2-cekirdek (profiling'in zaten gosterdigi 2 gercek core) - EN OLASI KAZANC
+python3 infer_hsv_onnx_video.py --engine board --video "MH Vitals.mp4" \
+    --det-model ./models/det_pp_en.rknn --rec-model ./models/rec_pp_en.rknn \
+    --char-dict ./models/en_dict.txt --core 0_1 --profile --no-display
+
+# 3) 3-cekirdek (SDK'da var ama fiziksel varligi belirsiz - hata verirse Core2 yok demektir)
+python3 infer_hsv_onnx_video.py --engine board --video "MH Vitals.mp4" \
+    --det-model ./models/det_pp_en.rknn --rec-model ./models/rec_pp_en.rknn \
+    --char-dict ./models/en_dict.txt --core 0_1_2 --profile --no-display
+```
+
+`0_1_2` init_runtime() sırasında hata verirse (`init_runtime basarisiz`),
+bu RK3576'nın gerçekten sadece 2 fiziksel çekirdeğe sahip olduğunun kesin
+kanıtıdır - `0_1`'de kal. Hata vermezse ama FPS `0_1`'den farklı değilse,
+muhtemelen 3. "çekirdek" bir alias/no-op'tur. FPS gerçekten artarsa (ki bu
+durumda datasheet'in "tek blok" çizimi yanıltıcı bir sadeleştirmeymiş
+demektir), `0_1_2`'yi varsayılan yap.
+
 ## Dikkat edilmesi gerekenler
 
 - **`--engine board` seçilmeli** — `onnx` ve `rknn-sim` modları sadece WSL/PC tarafında simülasyon için, kartta çalışmaz (rknn-toolkit2 yok, sadece rknn-toolkit-lite2/`rknnlite` var).

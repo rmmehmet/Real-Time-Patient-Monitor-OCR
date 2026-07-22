@@ -57,7 +57,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--rec-model", required=True)
     parser.add_argument("--char-dict", required=True)
     parser.add_argument(
-        "--core", choices=["auto", "all"], default="auto",
+        "--core", choices=["auto", "0", "1", "2", "0_1", "0_1_2", "all"], default="auto",
         help="Sadece --engine board icin: RK3576'nin NPU core secimi (bkz. engines.py::BoardEngine)",
     )
     parser.add_argument("--min-confidence", type=float, default=MIN_CONFIDENCE_DEFAULT)
