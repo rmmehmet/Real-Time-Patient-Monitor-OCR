@@ -17,6 +17,9 @@ videos/
 docs/
 benchmark/frames_review/
 
+# Git worktrees (subagent-driven-development isolation)
+.worktrees/
+
 # IDE
 .vscode/
 .idea/
