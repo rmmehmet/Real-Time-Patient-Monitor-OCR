@@ -19,6 +19,7 @@ benchmark/frames_review/
 
 # Git worktrees (subagent-driven-development isolation)
 .worktrees/
+.superpowers/
 
 # IDE
 .vscode/

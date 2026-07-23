@@ -6,6 +6,12 @@ Instruments a live `paddleocr.PaddleOCR` engine so a FrameProfiler can time
 its Detection/Recognition sub-stages individually, without touching
 PaddleOCR's own algorithm, call order, or output in any way.
 
+Two entry points provide split instrumentation:
+  - `instrument_detector_stages()` - attaches profiler hooks to the detection
+    side (TextDetector + crop functions), for use by detect_and_crop().
+  - `instrument_recognizer_stages()` - attaches profiler hooks to the
+    recognition side (TextRecognizer), for use by recognize_and_merge().
+
 From the outside, PaddleOCR.ocr() is a single opaque call. Internally
 (paddleocr's tools/infer/predict_det.py, predict_rec.py, predict_system.py)
 it already calls out to distinct objects/functions for each stage:
@@ -48,12 +54,13 @@ from typing import Optional
 from profiler import FrameProfiler
 
 
-def instrument_paddle_engine(engine, profiler: Optional[FrameProfiler]) -> None:
-    """Attaches `profiler` to a PaddleOCR engine's internal detector/recognizer
-    so subsequent engine.ocr(...) calls report fine-grained stage timings.
-    Safe to call with profiler=None (no-op), and safe against a PaddleOCR
-    version whose internals don't match what's expected here (each stage is
-    instrumented independently; a missing attribute just skips that stage).
+def instrument_detector_stages(engine, profiler: Optional[FrameProfiler]) -> None:
+    """Attaches `profiler` to a PaddleOCR engine's detection-side internals
+    (text_detector + the module-level crop functions) - the half of the
+    pipeline detect_and_crop() runs. Safe to call with profiler=None
+    (no-op), and safe against a PaddleOCR version whose internals don't
+    match what's expected here (each stage is instrumented independently;
+    a missing attribute just skips that stage).
     """
     if profiler is None:
         return
@@ -62,11 +69,20 @@ def instrument_paddle_engine(engine, profiler: Optional[FrameProfiler]) -> None:
     if detector is not None:
         _instrument_detector(detector, profiler)
 
+    _instrument_crop_functions(profiler)
+
+
+def instrument_recognizer_stages(engine, profiler: Optional[FrameProfiler]) -> None:
+    """Attaches `profiler` to a PaddleOCR engine's recognition-side
+    internals (text_recognizer) - the half of the pipeline
+    recognize_and_merge() runs. Safe to call with profiler=None (no-op).
+    """
+    if profiler is None:
+        return
+
     recognizer = getattr(engine, "text_recognizer", None)
     if recognizer is not None:
         _instrument_recognizer(recognizer, profiler)
-
-    _instrument_crop_functions(profiler)
 
 
 class _TimedCallable:

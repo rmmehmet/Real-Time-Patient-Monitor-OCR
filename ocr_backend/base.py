@@ -40,6 +40,37 @@ class OCRBackend(ABC):
     implement this interface."""
 
     @abstractmethod
+    def detect_and_crop(
+        self,
+        image: np.ndarray,
+        raw_image: Optional[np.ndarray] = None,
+        masks: Optional[Dict[str, np.ndarray]] = None,
+    ):
+        """Detection + ROI Merge + Crop half of infer() (see infer()'s
+        docstring for the `image`/`raw_image`/`masks` argument meaning -
+        identical here). Returns an opaque, backend-defined "pending" object
+        that recognize_and_merge() later consumes - callers (pipeline.py)
+        never need to know its shape, only pass it through unchanged.
+
+        Splitting infer() at this exact point (rather than anywhere else)
+        mirrors rk3576_deploy/infer_hsv_onnx_video.py's own
+        detect_and_crop()/recognize_and_merge() split, added there in
+        commit 938d35e to run Detection and Recognition on separate threads
+        (pipeline parallelism) - this is the PC-side equivalent boundary,
+        letting main.py do the same thing for the PaddleOCR backend.
+        """
+        raise NotImplementedError
+
+    @abstractmethod
+    def recognize_and_merge(self, pending) -> List[OCRResult]:
+        """Recognition + OCR Result Merge half of infer() - takes the
+        opaque object detect_and_crop() returned, runs recognition on
+        whatever crops it carries, and returns the same List[OCRResult]
+        infer() itself returns. Must also update self.last_vitals exactly
+        as infer() did.
+        """
+        raise NotImplementedError
+
     def infer(
         self,
         image: np.ndarray,
@@ -72,8 +103,13 @@ class OCRBackend(ABC):
         Returns:
             [(bbox, text, confidence), ...] list. An empty list is returned if no
             text is detected.
+
+        Concrete default: composes detect_and_crop() + recognize_and_merge()
+        sequentially, for any caller that wants one-call synchronous use
+        (benchmarks, warmup()) rather than main.py's threaded producer/
+        consumer split - see those two methods for where the real work lives.
         """
-        raise NotImplementedError
+        return self.recognize_and_merge(self.detect_and_crop(image, raw_image, masks))
 
     def warmup(self) -> None:
         """Optional: perform a warmup inference with a dummy image. This is useful for
@@ -86,10 +122,19 @@ class OCRBackend(ABC):
         """Optional: release resources (e.g., RKNN runtime.release())."""
         pass
 
-    def attach_profiler(self, profiler: "FrameProfiler") -> None:
-        """Optional: hook a FrameProfiler into backend-internal stages, for
+    def attach_profilers(
+        self,
+        detect_profiler: Optional["FrameProfiler"] = None,
+        recognize_profiler: Optional["FrameProfiler"] = None,
+    ) -> None:
+        """Optional: hook FrameProfilers into backend-internal stages, for
         backends that can report sub-stage timings (e.g. PaddleOCRBackend
-        breaking its single infer() call down into detection/recognition
-        sub-stages - see ocr_backend/paddle_profiling.py). No-op by default.
+        breaking detect_and_crop()/recognize_and_merge() down into
+        Detection/Recognition sub-stages - see
+        ocr_backend/paddle_profiling.py). Two separate profilers (rather
+        than one) because detect_and_crop() and recognize_and_merge() may
+        run on different threads (main.py's producer/consumer loop) and
+        FrameProfiler's internal dicts aren't thread-safe - each thread
+        needs its own instance. No-op by default.
         """
         pass

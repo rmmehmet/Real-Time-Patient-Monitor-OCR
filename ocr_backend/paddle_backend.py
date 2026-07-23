@@ -29,7 +29,7 @@ not expected to need the same kind of fallback chain.
 """
 
 from contextlib import nullcontext
-from typing import Dict, List, Optional
+from typing import Dict, List, NamedTuple, Optional
 import numpy as np
 from .base import OCRBackend, OCRResult
 from roi_merge import (
@@ -78,6 +78,21 @@ DEFAULT_DET_DB_UNCLIP_RATIO = 3.0
 DEFAULT_DET_DB_BOX_THRESH = 0.6
 
 
+class _PendingRecognition(NamedTuple):
+    """detect_and_crop()'un uretip recognize_and_merge()'e verdigi paket -
+    ana projedeki eski (bolunmemis) infer()'in Detection+ROI Merge+Crop
+    kismiyla Recognition+Merge kismi arasindaki tam sinir. rk3576_deploy/
+    infer_hsv_onnx_video.py'deki PendingRecognition'in PC karsiligi, ama
+    daha dar: `output` (frame.copy()) burada YOK, cunku annotate/frame.copy()
+    hala pipeline.py'nin sorumlulugunda (backend degil) - bkz. pipeline.py's
+    detect()/recognize()."""
+    dt_boxes: object                  # np.ndarray of detector boxes, or None/empty if nothing detected
+    pairs: list                       # (label_idx, value_idx) ciftleri (bkz. roi_merge.py)
+    needed_indices: list              # recognition'a girecek kutu index'leri
+    img_crop_list: list               # needed_indices ile AYNI sirada kirpma goruntuleri
+    channel_by_index: dict            # box_idx -> renk kanali ("green"/"yellow"/"white"/"red"/"unknown")
+
+
 class PaddleOCRBackend(OCRBackend):
     def __init__(
         self,
@@ -94,7 +109,8 @@ class PaddleOCRBackend(OCRBackend):
         self._engine = self._create_engine(
             PaddleOCR, lang, use_angle_cls, rec_batch_num, det_db_unclip_ratio, det_db_box_thresh
         )
-        self._profiler = None
+        self._detect_profiler = None
+        self._recognize_profiler = None
         self._roi_value_area_ratio = roi_value_area_ratio
         self._roi_max_match_distance = roi_max_match_distance
         # Additional output alongside infer()'s List[OCRResult] (which keeps
@@ -141,13 +157,13 @@ class PaddleOCRBackend(OCRBackend):
             pass
         return PaddleOCR(lang=lang)
 
-    def infer(
+    def detect_and_crop(
         self,
         image: np.ndarray,
         raw_image: Optional[np.ndarray] = None,
         masks: Optional[Dict[str, np.ndarray]] = None,
-    ) -> List[OCRResult]:
-        measure = self._profiler.measure if self._profiler is not None else (lambda _name: nullcontext())
+    ) -> _PendingRecognition:
+        measure = self._detect_profiler.measure if self._detect_profiler is not None else (lambda _name: nullcontext())
         # Recognition crops from the original, unmasked frame when given (see
         # OCRBackend.infer's docstring): `image` is the color-masked,
         # black-background frame detection runs on, and its hard HSV
@@ -168,8 +184,7 @@ class PaddleOCRBackend(OCRBackend):
         # instance with the same instrumented sub-attributes.
         dt_boxes, _ = self._engine.text_detector(image)
         if dt_boxes is None or len(dt_boxes) == 0:
-            self.last_vitals = {}
-            return []
+            return _PendingRecognition(dt_boxes, [], [], [], {})
 
         with measure("ROI Merge"):
             pairs, passthrough, channel_by_index = prepare_ocr_rois(
@@ -181,8 +196,7 @@ class PaddleOCRBackend(OCRBackend):
             )
 
         if not pairs and not passthrough:
-            self.last_vitals = {}
-            return []
+            return _PendingRecognition(dt_boxes, [], [], [], {})
 
         # Boxes in a matched (label, value) pair, PLUS any color group's boxes
         # where prepare_ocr_rois() found no value/label split at all (e.g. the
@@ -207,21 +221,31 @@ class PaddleOCRBackend(OCRBackend):
             )
             img_crop_list.append(crop)
 
+        return _PendingRecognition(dt_boxes, pairs, needed_indices, img_crop_list, channel_by_index)
+
+    def recognize_and_merge(self, pending: _PendingRecognition) -> List[OCRResult]:
+        measure = self._recognize_profiler.measure if self._recognize_profiler is not None else (lambda _name: nullcontext())
+        dt_boxes, pairs, needed_indices, img_crop_list, channel_by_index = pending
+
+        if not img_crop_list:
+            self.last_vitals = {}
+            return []
+
         # Same recognizer, same batching, same CTC decode as before (Recognition
         # Preprocess/Inference/Decode hooks still fire) - it just now runs on
         # prepare_ocr_rois()'s (far fewer) crops instead of every raw detector box.
         rec_res, _ = self._engine.text_recognizer(img_crop_list)
 
-        if self._profiler is not None:
+        if self._recognize_profiler is not None:
             # Exact sum of the three Recognition sub-stages already measured
-            # above (via the engine hooks attached in attach_profiler()) -
+            # above (via the engine hooks attached in attach_profilers()) -
             # not an estimate, just addition of real, already-recorded values.
             recognition_total = (
-                self._profiler.peek("Recognition Preprocess")
-                + self._profiler.peek("Recognition Inference")
-                + self._profiler.peek("Recognition Decode")
+                self._recognize_profiler.peek("Recognition Preprocess")
+                + self._recognize_profiler.peek("Recognition Inference")
+                + self._recognize_profiler.peek("Recognition Decode")
             )
-            self._profiler.record_value("Recognition Total", recognition_total)
+            self._recognize_profiler.record_value("Recognition Total", recognition_total)
 
         drop_score = getattr(self._engine, "drop_score", 0.0)
         texts_by_box_idx: Dict[int, str] = {}
@@ -273,8 +297,10 @@ class PaddleOCRBackend(OCRBackend):
         except Exception:
             pass
 
-    def attach_profiler(self, profiler) -> None:
-        from .paddle_profiling import instrument_paddle_engine
+    def attach_profilers(self, detect_profiler=None, recognize_profiler=None) -> None:
+        from .paddle_profiling import instrument_detector_stages, instrument_recognizer_stages
 
-        self._profiler = profiler
-        instrument_paddle_engine(self._engine, profiler)
+        self._detect_profiler = detect_profiler
+        self._recognize_profiler = recognize_profiler
+        instrument_detector_stages(self._engine, detect_profiler)
+        instrument_recognizer_stages(self._engine, recognize_profiler)
