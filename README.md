@@ -230,7 +230,8 @@ ocr_backend/
                         Detection/Recognition sub-stages individually (see below)
   __init__.py          get_backend() factory
 rk3576_deploy/         RK3576 (RKNN/NPU) deployment: ONNX/RKNN engines, board inference script
-benchmark/              Ground-truth accuracy benchmarks (PC) - see "Accuracy benchmarking" below
+benchmark/              Ground-truth accuracy benchmarks + throughput/perf benchmark (PC) - see
+                        "Accuracy benchmarking" / "Performance benchmarking" below
 hsv-find.py            Interactive HSV/BGR pixel inspector used to sample/tune inRange bounds
 media/                 Sample monitor footage for local testing
 ```
@@ -277,13 +278,14 @@ rates/accuracy in a red-green scale) — `value_benchmark_table.png`, `label_raw
 `seaborn` + `matplotlib` (benchmark-only extras, see Requirements below) - not re-running OCR means
 it stays fast even though the benchmarks themselves each take a full pass over the video.
 
-Current numbers (this footage, this pipeline): Value benchmark **74.7%** overall accuracy (weakest
-fields: `etCO2` 51.5%, `Tperi` 38.5% — see `roi_merge.py`'s known-limitation note). Label benchmark:
-**78.3%** raw / **86.3%** canonical overall — canonical normalization recovers most of `etCO2`'s
-misreadings (51.5% → 99.8%) since those are mostly small character-level noise (a dropped subscript
-digit, a stray leading character), but makes no difference at all for `HR`/`Tperi` (73.4% / 59.8% in
-both modes) — those failures are genuine misses or unrecognizable text, not spelling variants
-RapidFuzz can fix.
+Current numbers (this footage, this pipeline, refreshed 2026-07-23 after the PC pipeline-parallelism
+change — see "Performance profiling" below; accuracy is unaffected by that change since it only
+moved *when* Detection/Recognition run, not *what* they compute): Value benchmark **83.1%** overall
+accuracy (weakest fields: `HR` 73.2%, `etCO2` 53.7%). Label benchmark: **83.5%** raw / **91.4%**
+canonical overall — canonical normalization recovers most of `etCO2`'s misreadings (54.3% → 99.7%)
+since those are mostly small character-level noise (a dropped subscript digit, a stray leading
+character), but makes no difference at all for `HR` (73.5% in both modes) — those failures are
+genuine misses or unrecognizable text, not spelling variants RapidFuzz can fix.
 
 `rk3576_deploy/` has its own, older, self-contained `ground_truth.csv`/`compare_utils.py` pair
 (different methodology - 10-second sampling, `imCO2`/NBP-sys-dia-map columns instead of the 7 fields
@@ -364,6 +366,20 @@ python main.py --backend rknn --video 0 --no-display \
 
 ## Performance profiling
 
+**PC pipeline parallelism (2026-07-23):** `main.py` no longer runs Detection and Recognition
+sequentially on one thread. A background producer thread runs Frame Capture + `pipeline.detect()`
+(HSV + Detection + ROI Merge + Crop) while the main/consumer thread runs `pipeline.recognize()`
+(Recognition + OCR Result Merge + Visualization) for the *previous* frame, connected by a
+`queue.Queue(maxsize=1)` — frame N+1's Detection overlaps with frame N's Recognition, mirroring the
+same producer/consumer design already shipped for RK3576 (see `rk3576_deploy/README.md`). Each
+thread carries its own `FrameProfiler` instance (`FrameProfiler`'s internal dicts aren't
+thread-safe across threads), so the stage names/semantics below are unchanged, but the summary on
+exit is now printed **twice** — once per thread — plus an overall FPS line for the two threads
+combined (see "Summary on exit" below). `OCRBackend.attach_profilers(detect_profiler,
+recognize_profiler)` (replacing the old single-profiler `attach_profiler`) wires each thread's
+profiler into the matching half of `PaddleOCRBackend` (`ocr_backend/paddle_profiling.py`'s
+`instrument_detector_stages`/`instrument_recognizer_stages`).
+
 Every run of `main.py` automatically times each stage of the frame loop using
 `profiler.FrameProfiler` (`time.perf_counter()`, millisecond resolution) and prints a live,
 per-frame breakdown plus a summary report on exit — no flags needed, no logic changed. PaddleOCR's
@@ -411,7 +427,16 @@ Frame Total               : 182.56 ms
 FPS                       :   5.48
 ```
 
-**Summary on exit (Ctrl-C, `q`, or end of video):**
+**Summary on exit (Ctrl-C, `q`, or end of video):** the per-frame breakdown and the stage names/
+semantics below predate the thread split and are otherwise unchanged, but `main.py` now prints this
+summary table **twice** — once for the producer/Detection thread's `FrameProfiler`, once for the
+consumer/Recognition thread's — under `===== DETECTION THREAD (uretici) profili =====` /
+`===== RECOGNITION THREAD (tuketici) profili =====` headers, preceded by an overall
+`===== TOPLAM (iki thread birlikte, gercek pipeline hizi) =====` block (frames processed, total
+elapsed, and the two threads' *combined* real-world FPS — not the sum of each thread's own FPS,
+since they run concurrently). See "Performance benchmarking" below for a batch/offline tool that
+captures exactly these same two per-thread tables plus the overall FPS into CSV + a seaborn chart,
+for the full sample video rather than a single live session.
 
 ```
 ===== PERFORMANCE SUMMARY =====
@@ -492,6 +517,42 @@ timings are already broken down per model call — see `rk3576_deploy/README.md`
   other already-measured real stages, like `Recognition Total`) without estimating anything.
 
 It can be dropped into any other frame loop in this repo the same way.
+
+---
+
+## Performance benchmarking
+
+`benchmark/perf_benchmark.py` measures the PC pipeline's real-world throughput — the same
+producer(Detection)/consumer(Recognition) thread architecture `main.py` runs (see "Performance
+profiling" above), not the single-threaded, 1-frame-per-second sampling `ocr_runner.py` uses for the
+accuracy benchmarks above (that would only measure raw OCR speed, not the pipeline-parallelism
+overlap `main.py` actually gets). It runs the full sample video end to end, every frame, headless
+(no display/save/keyboard), with the same two separate `FrameProfiler` instances `main.py` uses, and
+writes two CSVs instead of printing to a live console:
+
+- `benchmark/perf_report.csv` — one row per (thread, stage): `avg_ms`/`min_ms`/`max_ms`/`count`/
+  `percent` (that stage's share of its own thread's Frame Total) — via
+  `FrameProfiler.get_stage_summary()`.
+- `benchmark/perf_summary.csv` — one row: `frames_processed`, `elapsed_s`, `overall_fps`,
+  `producer_frame_total_avg_ms`, `consumer_frame_total_avg_ms` — the overall, real, two-threads-
+  combined throughput, via `FrameProfiler.get_frame_total_summary()`.
+
+```bash
+python benchmark/perf_benchmark.py
+python benchmark/perf_visualize.py   # renders perf_report.csv/perf_summary.csv as a seaborn bar
+                                      # chart (benchmark/perf_benchmark_table.png) - doesn't re-run
+```
+
+Current numbers (this footage, isolated run — no other GPU work running concurrently): **9289
+frames** in **850.5 s**, **10.92 FPS** overall. Producer (Detection) thread's own Frame Total
+averages **56.8 ms/frame**; consumer (Recognition) thread's averages **115.9 ms/frame** — Recognition
+is the bottleneck stage, and the achieved **~91.6 ms/frame** effective rate (1000 / 10.92) sits close
+to that bottleneck rather than near the sum of both (56.8 + 115.9 = 172.7 ms, which is what a fully
+sequential, non-overlapped pipeline would need per frame) — confirming the producer/consumer split
+is genuinely overlapping Detection and Recognition, not just running them on separate threads
+cosmetically. Slowest individual stages: `Detection Preprocess` (14.3 ms avg, producer) and
+`Recognition Inference` (46.7 ms avg, consumer — batched across every ROI in a frame, see
+"Performance profiling" above for why this one is a batch total rather than truly per-ROI).
 
 ---
 

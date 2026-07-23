@@ -146,6 +146,46 @@ class FrameProfiler:
         print(f"Fastest ROI {stage_name}: {min(items):6.2f} ms")
         print(f"Slowest ROI {stage_name}: {max(items):6.2f} ms")
 
+    def get_stage_summary(self) -> list:
+        """Structured counterpart to print_summary()'s per-stage table, for
+        callers that want the numbers (e.g. benchmark/perf_benchmark.py
+        writing a CSV report) instead of stdout text. Returns one dict per
+        stage (excluding "Frame Total", same as print_summary()'s loop):
+        {stage, avg_ms, min_ms, max_ms, count, percent}. Empty list if no
+        frames were profiled yet."""
+        if not self._totals:
+            return []
+
+        grand_total = self._totals.get("Frame Total", {}).get("sum", 0.0)
+        rows = []
+        for name, stats in self._totals.items():
+            if name == "Frame Total":
+                continue
+            rows.append({
+                "stage": name,
+                "avg_ms": stats["sum"] / stats["count"],
+                "min_ms": stats["min"],
+                "max_ms": stats["max"],
+                "count": stats["count"],
+                "percent": (stats["sum"] / grand_total * 100.0) if grand_total > 0 else 0.0,
+            })
+        return rows
+
+    def get_frame_total_summary(self) -> Optional[dict]:
+        """Structured counterpart to print_summary()'s "Frame Total"/FPS
+        block: {frames, total_elapsed_ms, avg_ms, min_ms, max_ms}, or None
+        if no frames were profiled yet."""
+        ft = self._totals.get("Frame Total")
+        if not ft:
+            return None
+        return {
+            "frames": ft["count"],
+            "total_elapsed_ms": ft["sum"],
+            "avg_ms": ft["sum"] / ft["count"],
+            "min_ms": ft["min"],
+            "max_ms": ft["max"],
+        }
+
     def print_summary(self) -> None:
         """Prints Avg/Min/Max/Percent per stage plus overall totals. Safe to
         call even if no frames were profiled."""
