@@ -10,7 +10,7 @@ into benchmark/.
 Does NOT re-run OCR: it only re-aggregates the per-cell CSV reports the
 benchmark scripts already produced, plus benchmark/ground_truth_manual.csv
 (just to know each field's total negative-cell count for the value
-benchmark's false-positive rate - see _value_summary's docstring). Run
+benchmark's false-positive rate - see value_summary's docstring). Run
 value_benchmark.py / label_benchmark.py first (or again, if the pipeline
 changed) to refresh those CSVs before re-running this script.
 
@@ -20,6 +20,11 @@ Output (all in benchmark/):
     label_raw_table.png             - Mode 1 raw label accuracy
     label_canonical_table.png       - Mode 2 canonical label accuracy
     benchmark_summary.png           - all three stacked in one dashboard
+
+value_summary()/label_summary()/draw_panel() are exposed (not name-mangled
+with a leading underscore) so full_benchmark_summary.py can reuse this
+exact same aggregation/plotting logic when it builds one combined
+accuracy+performance dashboard, instead of duplicating it.
 """
 import os
 
@@ -34,7 +39,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sns.set_theme(style="white", font_scale=1.0)
 
 
-def _value_summary(report_path: str, ground_truth_path: str) -> pd.DataFrame:
+def value_summary(report_path: str, ground_truth_path: str) -> pd.DataFrame:
     """Re-aggregates value_report.csv into one row per vital (+ OVERALL).
 
     total_expected/correct/wrong/missed come straight from the report (every
@@ -86,7 +91,7 @@ def _value_summary(report_path: str, ground_truth_path: str) -> pd.DataFrame:
     return pd.DataFrame(rows).set_index("Vital")
 
 
-def _label_summary(report_path: str, has_unknown: bool) -> pd.DataFrame:
+def label_summary(report_path: str, has_unknown: bool) -> pd.DataFrame:
     """Re-aggregates a label report (raw or canonical) into one row per
     vital (+ OVERALL). Every row in these reports counts toward
     total_expected (see label_metrics.compare_labels - unlike the value
@@ -136,7 +141,7 @@ def _rate_columns(summary: pd.DataFrame) -> list:
     return [c for c in summary.columns if c.endswith("Rate") or c == "Accuracy"]
 
 
-def _draw_panel(fig, gs_slice, summary: pd.DataFrame, title: str) -> None:
+def draw_panel(fig, gs_slice, summary: pd.DataFrame, title: str) -> None:
     """Draws one benchmark's summary as two side-by-side heatmaps (counts
     in a neutral palette, rate/percentage columns in a red-green scale) onto
     the given subplot slice of `fig`."""
@@ -167,7 +172,7 @@ def _draw_panel(fig, gs_slice, summary: pd.DataFrame, title: str) -> None:
 def _save_single(summary: pd.DataFrame, title: str, out_path: str) -> None:
     fig = plt.figure(figsize=(9, 0.55 * len(summary) + 1.5))
     gs = fig.add_gridspec(1, 1)
-    _draw_panel(fig, gs[0], summary, title)
+    draw_panel(fig, gs[0], summary, title)
     fig.suptitle(title, fontsize=13, fontweight="bold")
     fig.tight_layout(rect=(0, 0, 1, 0.94))
     fig.savefig(out_path, dpi=150)
@@ -176,24 +181,24 @@ def _save_single(summary: pd.DataFrame, title: str, out_path: str) -> None:
 
 
 def main() -> None:
-    value_summary = _value_summary(
+    value_df = value_summary(
         os.path.join(HERE, "value_report.csv"), os.path.join(HERE, "ground_truth_manual.csv")
     )
-    label_raw_summary = _label_summary(os.path.join(HERE, "label_report_raw.csv"), has_unknown=False)
-    label_canonical_summary = _label_summary(os.path.join(HERE, "label_report_canonical.csv"), has_unknown=True)
+    label_raw_df = label_summary(os.path.join(HERE, "label_report_raw.csv"), has_unknown=False)
+    label_canonical_df = label_summary(os.path.join(HERE, "label_report_canonical.csv"), has_unknown=True)
 
-    _save_single(value_summary, "Value Benchmark", os.path.join(HERE, "value_benchmark_table.png"))
-    _save_single(label_raw_summary, "Mode 1: Raw OCR Label Accuracy", os.path.join(HERE, "label_raw_table.png"))
+    _save_single(value_df, "Value Benchmark", os.path.join(HERE, "value_benchmark_table.png"))
+    _save_single(label_raw_df, "Mode 1: Raw OCR Label Accuracy", os.path.join(HERE, "label_raw_table.png"))
     _save_single(
-        label_canonical_summary, "Mode 2: Canonical Label Accuracy", os.path.join(HERE, "label_canonical_table.png")
+        label_canonical_df, "Mode 2: Canonical Label Accuracy", os.path.join(HERE, "label_canonical_table.png")
     )
 
     # Combined dashboard: all three panels stacked in one figure.
-    fig = plt.figure(figsize=(9, 0.55 * (len(value_summary) + len(label_raw_summary) + len(label_canonical_summary)) + 4))
+    fig = plt.figure(figsize=(9, 0.55 * (len(value_df) + len(label_raw_df) + len(label_canonical_df)) + 4))
     gs = fig.add_gridspec(3, 1, hspace=0.55)
-    _draw_panel(fig, gs[0], value_summary, "Value Benchmark")
-    _draw_panel(fig, gs[1], label_raw_summary, "Mode 1: Raw OCR Label Accuracy")
-    _draw_panel(fig, gs[2], label_canonical_summary, "Mode 2: Canonical Label Accuracy")
+    draw_panel(fig, gs[0], value_df, "Value Benchmark")
+    draw_panel(fig, gs[1], label_raw_df, "Mode 1: Raw OCR Label Accuracy")
+    draw_panel(fig, gs[2], label_canonical_df, "Mode 2: Canonical Label Accuracy")
     fig.suptitle("OCR Benchmark Summary", fontsize=15, fontweight="bold")
     fig.tight_layout(rect=(0, 0, 1, 0.97))
     combined_path = os.path.join(HERE, "benchmark_summary.png")
