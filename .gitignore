@@ -9,6 +9,7 @@ venv/
 .venv/
 env/
 paddle_gpu/
+.venv_ppocr3/
 
 # Media folder
 media/
