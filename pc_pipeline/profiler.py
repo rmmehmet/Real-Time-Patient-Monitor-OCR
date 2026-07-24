@@ -2,23 +2,10 @@
 """
 profiler.py
 ===========
-Lightweight, dependency-free per-stage timing helper for the main.py real-time
-loop. Wrap any block with `with profiler.measure("Stage Name"):` to time it in
-milliseconds; call `profiler.end_frame()` once per processed frame to print
-the per-frame report and roll the numbers into the running summary printed by
-`profiler.print_summary()` at shutdown.
-
-Uses time.perf_counter() (monotonic, high resolution). measure() times the
-block inside a try/finally, so a stage that raises is still recorded before
-the exception propagates - the profiler never swallows or hides an error.
-
-measure_roi() is the same idea but for a stage made of several real,
-individually-timed items within one frame (e.g. one recognizer preprocessing
-call per detected text region) - each item's duration is kept for a
-per-item breakdown in the frame report, on top of the usual aggregate.
-record_value()/peek() let a caller compose an exact derived total (a sum of
-other already-measured real stages) without estimating anything - see
-ocr_backend/paddle_backend.py's "Recognition Total" for the pattern.
+Lightweight, dependency-free per-stage timing helper for the real-time loop.
+Wrap a block with `with profiler.measure("Stage Name"):`, call
+`profiler.end_frame()` once per processed frame to print the report and roll
+numbers into the summary `print_summary()` prints at shutdown.
 """
 
 from collections import OrderedDict
@@ -31,13 +18,10 @@ class FrameProfiler:
     def __init__(self, print_every_n_frames: int = 1, blank_line_after: Optional[Iterable[str]] = None):
         """
         Args:
-            print_every_n_frames: print the per-frame stage report every N
-                frames (1 = every frame). Stats for print_summary() are
-                accumulated every frame regardless of this value.
-            blank_line_after: stage names after which the per-frame report
-                prints a blank line, purely to visually group related stages
-                (e.g. all "Detection *" stages together). Cosmetic only -
-                does not affect measurement or print_summary().
+            print_every_n_frames: print the per-frame report every N frames
+                (1 = every frame). print_summary() still accumulates every frame.
+            blank_line_after: stage names after which the report prints a
+                blank line, purely cosmetic grouping.
         """
         self.print_every_n_frames = max(1, print_every_n_frames)
         self._blank_line_after = set(blank_line_after or ())
@@ -49,10 +33,9 @@ class FrameProfiler:
 
     @contextmanager
     def measure(self, stage_name: str):
-        """Times the wrapped block and adds it to `stage_name` for the current
-        frame. Safe to call more than once per frame with the same stage_name
-        (e.g. two separate drawing steps both counted as "Visualization") -
-        the durations accumulate."""
+        """Times the wrapped block and adds it to `stage_name` for the
+        current frame. Safe to call more than once per frame with the same
+        stage_name - durations accumulate."""
         start = time.perf_counter()
         try:
             yield
@@ -61,12 +44,10 @@ class FrameProfiler:
 
     @contextmanager
     def measure_roi(self, stage_name: str):
-        """Like measure(), for a stage that is really N separate real calls
-        within one frame (e.g. one recognizer preprocess call per detected
-        text region). Each call's duration is kept in order for a per-item
-        breakdown in the frame report, in addition to feeding the same
-        aggregate stats measure() would (so Frame Total / print_summary()
-        work identically either way)."""
+        """Like measure(), for a stage made of N real calls within one frame
+        (e.g. one recognizer preprocess call per detected region). Keeps each
+        call's duration for a per-item breakdown, on top of feeding the same
+        aggregate stats measure() would."""
         start = time.perf_counter()
         try:
             yield
@@ -76,11 +57,9 @@ class FrameProfiler:
             self._current_items.setdefault(stage_name, []).append(elapsed_ms)
 
     def record_value(self, stage_name: str, elapsed_ms: float) -> None:
-        """Directly records an already-known duration (ms) under `stage_name`
-        for the current frame, as if measure() had wrapped a block that took
-        exactly that long. For EXACT derived totals only (e.g. a sum of other
-        real stages already measured this frame via peek()) - never for a
-        guessed or estimated value."""
+        """Directly records an already-known duration (ms) under
+        `stage_name`, as if measure() had timed it. For EXACT derived totals
+        only (e.g. a sum of other stages via peek()) - never an estimate."""
         self._add(stage_name, elapsed_ms)
 
     def peek(self, stage_name: str) -> float:
@@ -148,11 +127,14 @@ class FrameProfiler:
 
     def get_stage_summary(self) -> list:
         """Structured counterpart to print_summary()'s per-stage table, for
-        callers that want the numbers (e.g. benchmark/perf_benchmark.py
-        writing a CSV report) instead of stdout text. Returns one dict per
-        stage (excluding "Frame Total", same as print_summary()'s loop):
-        {stage, avg_ms, min_ms, max_ms, count, percent}. Empty list if no
-        frames were profiled yet."""
+        callers (e.g. benchmark/perf_benchmark.py) writing a CSV instead of
+        stdout text.
+
+        Returns:
+            One dict per stage (excluding "Frame Total"):
+            {stage, avg_ms, min_ms, max_ms, count, percent}. Empty if no
+            frames were profiled yet.
+        """
         if not self._totals:
             return []
 

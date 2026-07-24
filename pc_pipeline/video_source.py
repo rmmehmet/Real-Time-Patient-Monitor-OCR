@@ -2,13 +2,8 @@
 """
 video_source.py
 ================
-cv2.VideoCapture encapsulation for video file, camera index, or RTSP stream.
-
-RK3576 use case examples:
-    - File: VideoSource("C:/Users/mehmet/Desktop/real-time-ocr/media/MH Vitals.mp4")
-    - Camera: VideoSource(0)  # camera index
-    - RTSP akisi: VideoSource("rtsp://...")
-This file format is UTF-8, so you can use Turkish characters in comments and docstrings.
+cv2.VideoCapture encapsulation for a video file, camera index, or RTSP
+stream. Use as a context manager: `with VideoSource(source) as video: ...`.
 """
 
 from typing import Optional, Tuple

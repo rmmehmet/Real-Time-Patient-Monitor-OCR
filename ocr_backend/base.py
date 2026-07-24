@@ -47,17 +47,14 @@ class OCRBackend(ABC):
         masks: Optional[Dict[str, np.ndarray]] = None,
     ):
         """Detection + ROI Merge + Crop half of infer() (see infer()'s
-        docstring for the `image`/`raw_image`/`masks` argument meaning -
-        identical here). Returns an opaque, backend-defined "pending" object
-        that recognize_and_merge() later consumes - callers (pipeline.py)
-        never need to know its shape, only pass it through unchanged.
+        docstring for `image`/`raw_image`/`masks`). Returns an opaque,
+        backend-defined "pending" object that recognize_and_merge() later
+        consumes - callers (pipeline.py) never need to know its shape.
 
-        Splitting infer() at this exact point (rather than anywhere else)
-        mirrors rk3576_deploy/infer_hsv_onnx_video.py's own
-        detect_and_crop()/recognize_and_merge() split, added there in
-        commit 938d35e to run Detection and Recognition on separate threads
-        (pipeline parallelism) - this is the PC-side equivalent boundary,
-        letting main.py do the same thing for the PaddleOCR backend.
+        Splitting infer() exactly here mirrors
+        rk3576_deploy/infer_hsv_onnx_video.py's own detect_and_crop()/
+        recognize_and_merge() thread split - lets app.py run Detection and
+        Recognition on separate threads the same way for this backend.
         """
         raise NotImplementedError
 

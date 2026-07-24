@@ -41,40 +41,21 @@ from roi_merge import (
     prepare_ocr_rois,
 )
 
-# DB postprocessing's default (1.5) expands each detected text polygon just
-# enough to undo DB's own training-time shrink - but on thin/small glyphs
-# (e.g. this footage's "HR" label) the per-frame detection probability map is
-# unstable near its threshold even though the on-screen pixels are identical
-# frame to frame (confirmed on real footage: same static "HR" text, same HSV
-# mask, yet the detector box start-x drifts by several pixels frame to frame,
-# occasionally landing past "H"'s left stroke - recognized as "1R"/"IR"/"HF"
-# instead of "HR"). A bigger unclip_ratio pads every box with more margin
-# before recognition, which absorbs that jitter. Measured on this footage
-# (150-frame sample): default 1.5 -> ~57% of HR reads correct, 3.0 -> ~92%,
-# 3.5 -> ~96% with no new false box merges (avg boxes/frame unchanged);
-# ratios past ~4.0 start bleeding in stray neighboring pixels (extra leading
-# characters like "JHR"/"HR."). 3.0 is the safer margin below that cliff.
+# DB's default unclip_ratio (1.5) undoes its own training-time shrink, but
+# thin glyphs (this footage's "HR" label) get an unstable per-frame
+# detection box even on static text - the extra padding absorbs that jitter.
+# Measured on this footage: 1.5 -> ~57% correct HR reads, 3.0 -> ~92%,
+# 3.5 -> ~96% (no new false merges); past ~4.0 starts bleeding in stray
+# neighbor pixels ("JHR"/"HR."). 3.0 is the safe margin below that cliff.
 DEFAULT_DET_DB_UNCLIP_RATIO = 3.0
 
-# DB postprocessing's default box_thresh (0.6, the minimum average detection
-# probability a candidate polygon must clear to become a box at all) drops
-# Tperi's own big-font value box on a large fraction of frames despite the
-# text being clearly, fully rendered on screen (confirmed on real footage:
-# frames 343/344/346 - identical-looking "101.0" glyphs to frames right next
-# to them where the box IS produced - this is the same per-frame DB
-# probability-map instability behind the unclip_ratio note above, just
-# crossing the box_thresh cutoff entirely instead of only shrinking).
-#
-# Tried lowering it (0.5 and 0.55) - both DID recover Tperi's box at the
-# specific frames above, and raised HR (~73%->~80-82%) and etCO2
-# (~52%->~55%) benchmark accuracy - but Tperi's OWN overall accuracy net
-# WORSENED at both (70.9% at 0.6 -> 65.4% at 0.5 / 66.4% at 0.55), i.e. it
-# fixes the exact frames it was tested against while breaking a larger
-# number of others elsewhere (see benchmark/ - a full-video run is the only
-# way this trade-off shows up; a handful of sample frames looked like a
-# clean win). Left at PaddleOCR's own default until a fix is found that
-# doesn't regress Tperi - see the investigation this constant is currently
-# blocked on before changing it again.
+# DB's default box_thresh (0.6) occasionally drops Tperi's big-font value
+# box despite clearly rendered text (same per-frame instability as above,
+# crossing the box_thresh cutoff instead of just shrinking). Lowering it
+# (0.5/0.55) recovers those frames and helps HR/etCO2, but Tperi's OWN
+# overall accuracy gets WORSE (70.9% -> 65.4%/66.4%) on a full-video run -
+# fixes the tested frames while breaking more elsewhere. Left at
+# PaddleOCR's default until a fix is found that doesn't regress Tperi.
 DEFAULT_DET_DB_BOX_THRESH = 0.6
 
 
