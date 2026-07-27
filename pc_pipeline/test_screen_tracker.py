@@ -55,22 +55,34 @@ def _box(x, y, w=20, h=10):
     return [[x, y], [x + w, y], [x + w, y + h], [x, y + h]]
 
 
-def _padded_box(x, y, w=20, h=10, pad=8.0):
+def _padded_box(x, y, w=20, h=10):
     """Mirrors screen_tracker._pad_box_horizontally() applied to _box(x, y, w,
-    h): each corner is pushed outward from the box's own center by `pad`
-    along x only. Used to assert try_build_reference()'s stored value/NBP
-    boxes come back padded (finding 4), without hardcoding the padding
-    constant's value in more than one place."""
+    h): each corner is pushed outward from the box's own center, along x
+    only, by max(_VALUE_BOX_MIN_PADDING_PX, w * _VALUE_BOX_PADDING_RATIO).
+    Used to assert try_build_reference()'s stored value/NBP boxes come back
+    padded (finding 4), without hardcoding the padding formula in more than
+    one place."""
     box = _box(x, y, w, h)
     cx = x + w / 2.0
+    pad = max(15.0, w * 0.5)
     return [[px + pad if px >= cx else px - pad, py] for px, py in box]
 
 
 class PadBoxHorizontallyTests(unittest.TestCase):
-    def test_pushes_corners_outward_from_center_leaving_y_untouched(self):
-        box = _box(0, 20, w=20, h=10)  # center x = 10
-        padded = _pad_box_horizontally(box, 8.0)
-        self.assertEqual(padded, [[-8, 20], [28, 20], [28, 30], [-8, 30]])
+    def test_narrow_box_pads_by_the_floor_not_the_ratio(self):
+        box = _box(0, 20, w=20, h=10)  # center x = 10; 20*0.5=10 < floor 15
+        padded = _pad_box_horizontally(box)
+        self.assertEqual(padded, [[-15, 20], [35, 20], [35, 30], [-15, 30]])
+
+    def test_wide_box_pads_proportionally_to_its_own_width(self):
+        box = _box(0, 20, w=50, h=10)  # center x = 25; 50*0.5=25 > floor 15
+        padded = _pad_box_horizontally(box)
+        self.assertEqual(padded, [[-25, 20], [75, 20], [75, 30], [-25, 30]])
+
+    def test_y_is_left_untouched(self):
+        box = _box(0, 20, w=20, h=10)
+        padded = _pad_box_horizontally(box)
+        self.assertEqual([y for _x, y in padded], [20, 20, 30, 30])
 
 
 class TryBuildReferenceTests(unittest.TestCase):

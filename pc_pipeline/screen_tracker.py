@@ -170,19 +170,28 @@ def _center_distance(a: BBox, b: BBox) -> float:
 # fitted to the glyphs present when the reference was built - an unpadded
 # quad risks silently clipping a wider reading later (and periodic
 # verification never re-checks values, so a clipped value has no path to
-# self-correct short of an unrelated full layout change). A few pixels of
-# horizontal margin per side absorbs typical width growth without pulling in
-# a neighboring box; kept small and horizontal-only since digits grow wider,
-# not taller.
-_VALUE_BOX_HORIZONTAL_PADDING_PX = 8.0
+# self-correct short of an unrelated full layout change). A fixed pixel
+# margin doesn't scale across footage/resolutions/font sizes, so padding is
+# proportional to the box's OWN width instead: a value gaining one more
+# digit typically grows by roughly 1/(digit count) of its current width
+# (e.g. "99"->"100" is +50%), so padding at a healthy fraction of the box's
+# width comfortably absorbs one extra character. A floor covers short
+# values (e.g. "16") whose width alone would round to a tiny, useless pad.
+# Horizontal-only since digits grow wider, not taller.
+_VALUE_BOX_PADDING_RATIO = 0.5
+_VALUE_BOX_MIN_PADDING_PX = 15.0
 
 
-def _pad_box_horizontally(box: BBox, padding_px: float) -> BBox:
+def _pad_box_horizontally(box: BBox) -> BBox:
     """Pushes each corner outward (away from the box's own center) along x
-    by `padding_px`, leaving y untouched. Works for the axis-aligned-ish
-    quads PaddleOCR's detector produces here without needing true edge
-    normals."""
+    by a margin proportional to the box's own width (floored at
+    _VALUE_BOX_MIN_PADDING_PX), leaving y untouched. Works for the
+    axis-aligned-ish quads PaddleOCR's detector produces here without
+    needing true edge normals."""
     cx, _cy = _box_center(box)
+    xs = [x for x, _y in box]
+    width = max(xs) - min(xs)
+    padding_px = max(_VALUE_BOX_MIN_PADDING_PX, width * _VALUE_BOX_PADDING_RATIO)
     padded = []
     for x, y in box:
         if x >= cx:
@@ -214,16 +223,16 @@ def try_build_reference(
         value_box, _value_text, _value_conf = confident_boxes[value_idx]
         matched = match_label_to_expected(label_text, expected_labels, similarity_threshold)
         if matched is not None and matched != "NBP" and matched not in labels:
-            padded_value_box = _pad_box_horizontally(value_box, _VALUE_BOX_HORIZONTAL_PADDING_PX)
+            padded_value_box = _pad_box_horizontally(value_box)
             labels[matched] = LabelEntry(label_box=label_box, value_box=padded_value_box)
 
     nbp = NbpEntry()
     if "NBP" in expected_labels:
         for _box_idx, (box, text, _conf) in confident_boxes.items():
             if nbp.sys_box is None and _SYS_KEYWORD_RE.search(text) and _SYS_DIA_RE.search(text):
-                nbp.sys_box = _pad_box_horizontally(box, _VALUE_BOX_HORIZONTAL_PADDING_PX)
+                nbp.sys_box = _pad_box_horizontally(box)
             if nbp.mean_box is None and _MEAN_RE.search(text):
-                nbp.mean_box = _pad_box_horizontally(box, _VALUE_BOX_HORIZONTAL_PADDING_PX)
+                nbp.mean_box = _pad_box_horizontally(box)
             if nbp.sys_box is not None and nbp.mean_box is not None:
                 break
 
