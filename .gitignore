@@ -50,3 +50,7 @@ CLAUDE.md
 # RKNN Models and Model Files
 *.rknn
 *.txt
+
+# Technical Report
+* .word
+* .pdf
