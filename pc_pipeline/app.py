@@ -18,7 +18,8 @@ from ocr_backend import get_backend
 from pipeline import OCRPipeline
 from profiler import FrameProfiler
 from video_source import VideoSource
-from annotate import draw_status_overlay
+from annotate import annotate_frame, draw_status_overlay
+import screen_tracker
 
 
 _STOP = object()  # producer -> consumer sentinel: source ended or stopped, no more work.
@@ -42,9 +43,90 @@ def _put_or_stop(work_queue: "queue.Queue", item, stop_event: threading.Event) -
     return False
 
 
+def _decide_frame_kind(tracker_state, interval_sec):
+    """Returns (kind, tracking_reference) for the producer thread to act on
+    this frame - "full" (today's unchanged full detect, tracker_state is
+    None or mode=="cold"), "tracking" (fast value-only read, no detection),
+    or "verify" (full detect, but recognize() will only re-check labels).
+    tracking_reference is only non-None for kind=="tracking".
+    """
+    if tracker_state is None:
+        return "full", None
+    mode, reference, seconds_since_check = tracker_state.snapshot()
+    if mode == "tracking" and reference is not None:
+        if seconds_since_check >= interval_sec:
+            return "verify", None
+        return "tracking", reference
+    return "full", None
+
+
+def _maybe_build_reference(backend, tracker_state, config):
+    """Called after every full recognize() while tracking is enabled - a
+    no-op unless backend.last_confident_boxes/.last_confident_pairs (this
+    frame's full detect+recognize output) satisfy screen_tracker's
+    reference-creation gate. Guarded on tracker_state still being "cold":
+    the producer runs one frame ahead of the consumer, so a "full"-kind
+    frame queued while cold can arrive here after a later frame already
+    re-entered tracking mode - without this check it would rebuild+re-lock
+    a reference anyway, resetting last_check_time earlier than the design's
+    "only while state.mode == 'cold'" gate intends (finding 6).
+    """
+    mode, _reference, _seconds_since_check = tracker_state.snapshot()
+    if mode != "cold":
+        return
+    reference = screen_tracker.try_build_reference(
+        backend.last_confident_boxes,
+        backend.last_confident_pairs,
+        config.expected_labels,
+        config.label_similarity_threshold,
+    )
+    if reference is not None:
+        tracker_state.set_tracking(reference)
+
+
+def _recognize_tracking(backend, frame, reference, profiler):
+    """Consumer-side handling for a "tracking"-kind pending: fast value-only
+    read, no detection. Updates backend.last_vitals so app.py's existing
+    "Vitals: ..." print keeps working unchanged."""
+    with profiler.measure("Value-Only Recognition"):
+        vitals, ocr_results = screen_tracker.read_tracking_frame(backend, frame, reference)
+    backend.last_vitals = vitals
+    output = frame.copy()
+    annotate_frame(output, ocr_results)
+    return output, ocr_results
+
+
+def _recognize_verify(backend, frame, pending, tracker_state, config, profiler):
+    """Consumer-side handling for a "verify"-kind pending: label-only
+    recognition + comparison against the reference. Never re-reads values -
+    this frame's displayed vitals stay whatever backend.last_vitals already
+    held from the previous tracking-mode frame."""
+    with profiler.measure("Label Verification"):
+        with tracker_state.lock:
+            reference = tracker_state.reference
+        if reference is None:
+            # A previous verify frame already judged the screen changed
+            # (tracker_state.set_cold()) before this queued verify frame got
+            # here - nothing to verify against. Treat like a no-op skip.
+            return frame.copy(), []
+        label_texts = backend.recognize_pending_labels_only(pending)
+        unchanged = screen_tracker.verify_reference(
+            reference, pending, label_texts,
+            config.label_similarity_threshold,
+            config.label_position_tolerance_px, config.label_match_quorum_ratio,
+        )
+    if unchanged:
+        tracker_state.reset_check_timer()
+    else:
+        tracker_state.set_cold()
+    output = frame.copy()
+    return output, []
+
+
 def _detection_producer_loop(
     video, pipeline, active_channels, active_channels_lock,
     process_every_n_frames, profiler, pause_event, stop_event, work_queue,
+    tracker_state, screen_change_check_interval_sec,
 ):
     """Background (producer) thread: captures frames and runs
     pipeline.detect() on frames matching process_every_n_frames, one frame
@@ -64,9 +146,13 @@ def _detection_producer_loop(
         frame_index += 1
 
         if frame_index % process_every_n_frames == 0:
-            with active_channels_lock:
-                channels_snapshot = dict(active_channels)
-            pending = pipeline.detect(frame, channels_snapshot, profiler)
+            kind, tracking_reference = _decide_frame_kind(tracker_state, screen_change_check_interval_sec)
+            if kind == "tracking":
+                pending = ("tracking", tracking_reference)
+            else:
+                with active_channels_lock:
+                    channels_snapshot = dict(active_channels)
+                pending = (kind, pipeline.detect(frame, channels_snapshot, profiler))
         else:
             pending = None
         profiler.end_frame()
@@ -97,6 +183,7 @@ def run(config: OCRConfig) -> None:
 
     active_channels = dict(ACTIVE_CHANNELS_DEFAULT)
     active_channels_lock = threading.Lock()
+    tracker_state = screen_tracker.ScreenTrackerState() if config.screen_tracking_enabled else None
     paused = False
     prev_time = time.time()
     frame_count = 0
@@ -121,7 +208,8 @@ def run(config: OCRConfig) -> None:
             target=_detection_producer_loop,
             args=(video, pipeline, active_channels, active_channels_lock,
                   config.process_every_n_frames, producer_profiler,
-                  pause_event, stop_event, work_queue),
+                  pause_event, stop_event, work_queue,
+                  tracker_state, config.screen_change_check_interval_sec),
             daemon=True,
         )
         producer.start()
@@ -136,7 +224,17 @@ def run(config: OCRConfig) -> None:
                     frame, pending = item
 
                     if pending is not None:
-                        output, _results = pipeline.recognize(frame, pending, consumer_profiler)
+                        kind, payload = pending
+                        if kind == "full":
+                            output, _results = pipeline.recognize(frame, payload, consumer_profiler)
+                            if tracker_state is not None:
+                                _maybe_build_reference(backend, tracker_state, config)
+                        elif kind == "tracking":
+                            output, _results = _recognize_tracking(backend, frame, payload, consumer_profiler)
+                        else:  # "verify"
+                            output, _results = _recognize_verify(
+                                backend, frame, payload, tracker_state, config, consumer_profiler,
+                            )
                     else:
                         output = frame.copy()
 

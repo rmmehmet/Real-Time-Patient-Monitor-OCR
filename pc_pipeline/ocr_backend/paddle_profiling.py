@@ -174,6 +174,17 @@ def _instrument_crop_functions(profiler: FrameProfiler) -> None:
         if original_fn is None:
             continue
 
+        # Stash the pre-patch original under a fixed name before overwriting
+        # the module attribute, so any caller that must NOT be timed by
+        # (or race against) this particular `profiler` can still get a
+        # working, unpatched crop function - see
+        # PaddleOCRBackend._crop_functions_thread_safe(). Guarded so a
+        # second attach_profilers() call never stashes an already-patched
+        # (closed-over-a-stale-profiler) version as if it were original.
+        unpatched_name = f"_unpatched_{name}"
+        if getattr(predict_system, unpatched_name, None) is None:
+            setattr(predict_system, unpatched_name, original_fn)
+
         def _make_timed(fn):
             def _timed(*args, **kwargs):
                 with profiler.measure("Crop Text Regions"):

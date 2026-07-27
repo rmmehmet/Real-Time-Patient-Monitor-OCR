@@ -12,7 +12,7 @@ intercept boxes between the two stages.
 """
 
 from contextlib import nullcontext
-from typing import Dict, List, NamedTuple, Optional
+from typing import Dict, List, NamedTuple, Optional, Tuple
 import numpy as np
 from .base import OCRBackend, OCRResult
 from roi_merge import (
@@ -77,6 +77,12 @@ class PaddleOCRBackend(OCRBackend):
         # Clean {label: value} reading alongside infer()'s List[OCRResult] -
         # for a consumer (e.g. app.py logging it) that wants just the vitals.
         self.last_vitals: Dict[str, str] = {}
+        # Per-box (idx -> (bbox, text, confidence)) and matched-pair
+        # snapshot from the last recognize_and_merge() call, for
+        # screen_tracker.try_build_reference() - a plain data export
+        # alongside last_vitals, not used by recognize_and_merge() itself.
+        self.last_confident_pairs: List[Tuple[int, int]] = []
+        self.last_confident_boxes: Dict[int, Tuple[list, str, float]] = {}
 
     @staticmethod
     def _create_engine(
@@ -172,6 +178,8 @@ class PaddleOCRBackend(OCRBackend):
 
         if not img_crop_list:
             self.last_vitals = {}
+            self.last_confident_pairs = []
+            self.last_confident_boxes = {}
             return []
 
         # Same recognizer/batching/CTC decode as before, just on far fewer
@@ -189,6 +197,7 @@ class PaddleOCRBackend(OCRBackend):
 
         drop_score = getattr(self._engine, "drop_score", 0.0)
         texts_by_box_idx: Dict[int, str] = {}
+        confidences_by_box_idx: Dict[int, float] = {}
         confident_indices = set()
         parsed: List[OCRResult] = []
         with measure("OCR Result Merge"):
@@ -196,6 +205,7 @@ class PaddleOCRBackend(OCRBackend):
                 text, confidence = rec_result[0], rec_result[1]
                 text = clean_nbp_text(text)
                 texts_by_box_idx[box_idx] = text
+                confidences_by_box_idx[box_idx] = confidence
                 if confidence >= drop_score:
                     confident_indices.add(box_idx)
                     channel = channel_by_index.get(box_idx, "unknown")
@@ -204,6 +214,11 @@ class PaddleOCRBackend(OCRBackend):
         # A pair only counts if BOTH its label and value cleared drop_score.
         confident_pairs = [(l, v) for l, v in pairs if l in confident_indices and v in confident_indices]
         self.last_vitals = build_label_value_output(confident_pairs, texts_by_box_idx)
+        self.last_confident_pairs = confident_pairs
+        self.last_confident_boxes = {
+            idx: (dt_boxes[idx].tolist(), texts_by_box_idx[idx], confidences_by_box_idx[idx])
+            for idx in confident_indices
+        }
 
         # NBP never forms a geometric pair (see extract_nbp_reading) - built
         # separately from the same confidence-filtered texts.
@@ -212,6 +227,82 @@ class PaddleOCRBackend(OCRBackend):
             self.last_vitals["NBP"] = nbp_reading
 
         return parsed
+
+    def recognize_value_rois(
+        self, raw_image: np.ndarray, quads: Dict[str, list]
+    ) -> Dict[str, Tuple[str, float]]:
+        """Fast path for screen_tracker's steady-state tracking: crops each
+        already-known quad directly from raw_image and recognizes it - no
+        detector call at all. Returns {key: (text, confidence)}, omitting
+        entries whose confidence is below drop_score.
+        """
+        if not quads:
+            return {}
+
+        keys = list(quads.keys())
+        det_box_type = getattr(getattr(self._engine, "args", None), "det_box_type", "quad")
+        # Thread-safety: this runs on the CONSUMER thread while detect_and_crop()
+        # (on the PRODUCER thread, for the next in-flight frame) may concurrently
+        # be calling the profiler-patched crop functions returned by
+        # _crop_functions(). Those are permanently bound to the producer's
+        # FrameProfiler (see paddle_profiling._instrument_crop_functions), so
+        # calling them from here would record into that profiler from a
+        # foreign thread - racing its internal dict against
+        # FrameProfiler.end_frame()/_print_frame_report() on the producer
+        # thread (RuntimeError: OrderedDict mutated during iteration, killing
+        # the producer thread silently and hanging the consumer forever).
+        # Use the unpatched originals instead.
+        get_rotate_crop_image, get_minarea_rect_crop = self._crop_functions_thread_safe()
+
+        crops = []
+        for key in keys:
+            quad_arr = np.array(quads[key], dtype=np.float32)
+            crop = (
+                get_minarea_rect_crop(raw_image, quad_arr)
+                if det_box_type == "poly"
+                else get_rotate_crop_image(raw_image, quad_arr)
+            )
+            crops.append(crop)
+
+        rec_res, _ = self._engine.text_recognizer(crops)
+        drop_score = getattr(self._engine, "drop_score", 0.0)
+
+        out: Dict[str, Tuple[str, float]] = {}
+        for key, rec_result in zip(keys, rec_res):
+            text, confidence = rec_result[0], rec_result[1]
+            text = clean_nbp_text(text)
+            if confidence >= drop_score:
+                out[key] = (text, confidence)
+        return out
+
+    def recognize_pending_labels_only(self, pending: _PendingRecognition) -> Dict[int, Tuple[str, float]]:
+        """Verification-mode recognition for screen_tracker's periodic
+        re-check: recognizes ONLY the label-side box indices of
+        pending.pairs - never the value or passthrough side, so a
+        verification pass never reads a value. Returns
+        {label_box_idx: (text, confidence)}.
+        """
+        dt_boxes, pairs, needed_indices, img_crop_list, channel_by_index = pending
+        if not pairs:
+            return {}
+
+        label_indices = sorted({label_idx for label_idx, _value_idx in pairs})
+        position_by_idx = {idx: i for i, idx in enumerate(needed_indices)}
+        valid_indices = [idx for idx in label_indices if idx in position_by_idx]
+        if not valid_indices:
+            return {}
+        crops = [img_crop_list[position_by_idx[idx]] for idx in valid_indices]
+
+        rec_res, _ = self._engine.text_recognizer(crops)
+        drop_score = getattr(self._engine, "drop_score", 0.0)
+
+        out: Dict[int, Tuple[str, float]] = {}
+        for idx, rec_result in zip(valid_indices, rec_res):
+            text, confidence = rec_result[0], rec_result[1]
+            text = clean_nbp_text(text)
+            if confidence >= drop_score:
+                out[idx] = (text, confidence)
+        return out
 
     def _crop_functions(self):
         """Returns PaddleOCR's (get_rotate_crop_image, get_minarea_rect_crop),
@@ -222,6 +313,27 @@ class PaddleOCRBackend(OCRBackend):
         import tools.infer.predict_system as predict_system
 
         return predict_system.get_rotate_crop_image, predict_system.get_minarea_rect_crop
+
+    def _crop_functions_thread_safe(self):
+        """Returns the UNPATCHED `tools.infer.predict_system.*` crop
+        functions - i.e. never the profiler-instrumented versions
+        `_crop_functions()` returns. Used only by `recognize_value_rois()`,
+        which runs on the consumer thread and must never touch the
+        producer's FrameProfiler (see paddle_profiling.py's
+        `_instrument_crop_functions` docstring and the comment at this
+        method's one call site). Falls back to the plain module functions
+        if `attach_profilers()` was never called (nothing was patched, so
+        there's no `_unpatched_*` stash to read).
+        """
+        import tools.infer.predict_system as predict_system
+
+        get_rotate_crop_image = getattr(
+            predict_system, "_unpatched_get_rotate_crop_image", predict_system.get_rotate_crop_image
+        )
+        get_minarea_rect_crop = getattr(
+            predict_system, "_unpatched_get_minarea_rect_crop", predict_system.get_minarea_rect_crop
+        )
+        return get_rotate_crop_image, get_minarea_rect_crop
 
     def warmup(self) -> None:
         dummy = np.zeros((64, 256, 3), dtype=np.uint8)

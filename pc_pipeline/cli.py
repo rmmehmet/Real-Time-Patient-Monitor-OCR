@@ -16,6 +16,10 @@ def parse_args() -> OCRConfig:
     parser.add_argument("--video", default=None, help="Video file, camera index, or RTSP URL")
     parser.add_argument("--backend", choices=["paddle", "rknn"], default=None)
     parser.add_argument("--no-display", action="store_true", help="Do not open GUI window (headless/SBC)")
+    parser.add_argument(
+        "--no-screen-tracking", action="store_true",
+        help="Disable OCR-based screen change detection/tracking (safety kill-switch: always full-detect every frame)",
+    )
     parser.add_argument("--save", default=None, help="Save annotated output to this .mp4 file")
     parser.add_argument("--every-n", type=int, default=None, help="Process every N frames (default: 1)")
     # for RKNN backend, specify model paths and char dict
@@ -33,6 +37,8 @@ def parse_args() -> OCRConfig:
         config.backend = args.backend
     if args.no_display:
         config.display = False
+    if args.no_screen_tracking:
+        config.screen_tracking_enabled = False
     if args.save is not None:
         config.save_output_path = args.save
     if args.every_n is not None:

@@ -37,6 +37,15 @@ class OCRConfig:
     save_output_path: str = ""      # If set, save annotated output to this .mp4 file (e.g., "output.mp4").
     window_name: str = "OCR - Det+Rec with color mask"
 
+    # --- Screen Change Detection (OCR-based) ---
+    # See docs/superpowers/specs/2026-07-27-screen-change-detection-design.md
+    screen_tracking_enabled: bool = True  # False = today's always-full-detect behavior (safety fallback)
+    screen_change_check_interval_sec: float = 5.0
+    expected_labels: Tuple[str, ...] = ("HR", "Pulse", "SpO2", "NBP", "etCO2", "awRR", "Tperi")
+    label_match_quorum_ratio: float = 0.7      # verification: fraction of reference labels that must still match
+    label_similarity_threshold: float = 0.75   # Levenshtein similarity ratio for fuzzy label-name matching
+    label_position_tolerance_px: float = 40.0  # verification: max center-point drift, in pixels
+
 
 CHANNEL_DRAW_COLOR: Dict[str, Tuple[int, int, int]] = {
     "green": (0, 255, 0),
