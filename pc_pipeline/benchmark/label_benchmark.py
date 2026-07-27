@@ -42,6 +42,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--ground-truth", default=os.path.join(here, "ground_truth_manual.csv"))
     parser.add_argument("--raw-report", default=os.path.join(here, "label_report_raw.csv"))
     parser.add_argument("--canonical-report", default=os.path.join(here, "label_report_canonical.csv"))
+    parser.add_argument(
+        "--no-screen-tracking", action="store_true",
+        help="Disable OCR-based screen change detection (measures the always-full-detect baseline)",
+    )
     return parser.parse_args()
 
 
@@ -49,7 +53,7 @@ def main() -> None:
     args = parse_args()
 
     ground_truth = load_ground_truth(args.ground_truth)
-    raw_predictions = run_ocr_labels_per_second(args.video)
+    raw_predictions = run_ocr_labels_per_second(args.video, screen_tracking_enabled=not args.no_screen_tracking)
 
     raw_rows, raw_fields, raw_overall = compare_labels(ground_truth, raw_predictions, raw_verdict, VITAL_FIELDS)
     print_summary("Mode 1: Raw OCR Label Accuracy", raw_fields, raw_overall, show_unknown=False)

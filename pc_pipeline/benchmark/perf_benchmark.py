@@ -47,16 +47,23 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import cv2
 
+from app import _decide_frame_kind, _maybe_build_reference, _recognize_tracking, _recognize_verify
 from config import OCRConfig, ACTIVE_CHANNELS_DEFAULT
 from ocr_backend import get_backend
 from pipeline import OCRPipeline
 from profiler import FrameProfiler
+import screen_tracker
 
 _STOP = object()
 
 
-def _detection_producer_loop(cap, pipeline, active_channels, process_every_n_frames, profiler, work_queue):
-    """Same shape as main.py's _detection_producer_loop, trimmed of
+def _detection_producer_loop(
+    cap, pipeline, active_channels, process_every_n_frames, profiler, work_queue,
+    tracker_state, screen_change_check_interval_sec,
+):
+    """Same shape as app.py's _detection_producer_loop (2026-07-27: now
+    including its screen-tracking dispatch, reused directly rather than
+    reimplemented - see _decide_frame_kind()'s import), trimmed of
     pause/stop_event handling (this is a fixed-length, headless batch run,
     not an interactive session - nothing external can pause or quit it
     mid-run) and of active_channels_lock (this script never mutates
@@ -71,7 +78,11 @@ def _detection_producer_loop(cap, pipeline, active_channels, process_every_n_fra
         frame_index += 1
 
         if frame_index % process_every_n_frames == 0:
-            pending = pipeline.detect(frame, active_channels, profiler)
+            kind, tracking_reference = _decide_frame_kind(tracker_state, screen_change_check_interval_sec)
+            if kind == "tracking":
+                pending = ("tracking", tracking_reference)
+            else:
+                pending = (kind, pipeline.detect(frame, active_channels, profiler))
         else:
             pending = None
         profiler.end_frame()
@@ -79,9 +90,10 @@ def _detection_producer_loop(cap, pipeline, active_channels, process_every_n_fra
     work_queue.put(_STOP)
 
 
-def _run(video_path: str, process_every_n_frames: int):
+def _run(video_path: str, process_every_n_frames: int, screen_tracking_enabled: bool = True):
     config = OCRConfig()
     config.video_path = video_path
+    config.screen_tracking_enabled = screen_tracking_enabled
     backend = get_backend(config)
     backend.warmup()
 
@@ -91,6 +103,7 @@ def _run(video_path: str, process_every_n_frames: int):
 
     pipeline = OCRPipeline(backend)
     active_channels = dict(ACTIVE_CHANNELS_DEFAULT)
+    tracker_state = screen_tracker.ScreenTrackerState() if config.screen_tracking_enabled else None
 
     cap = cv2.VideoCapture(video_path)
     if not cap.isOpened():
@@ -99,7 +112,8 @@ def _run(video_path: str, process_every_n_frames: int):
     work_queue = queue.Queue(maxsize=1)
     producer = threading.Thread(
         target=_detection_producer_loop,
-        args=(cap, pipeline, active_channels, process_every_n_frames, producer_profiler, work_queue),
+        args=(cap, pipeline, active_channels, process_every_n_frames, producer_profiler, work_queue,
+              tracker_state, config.screen_change_check_interval_sec),
         daemon=True,
     )
 
@@ -113,7 +127,15 @@ def _run(video_path: str, process_every_n_frames: int):
                 break
             frame, pending = item
             if pending is not None:
-                pipeline.recognize(frame, pending, consumer_profiler)
+                kind, payload = pending
+                if kind == "full":
+                    pipeline.recognize(frame, payload, consumer_profiler)
+                    if tracker_state is not None:
+                        _maybe_build_reference(backend, tracker_state, config)
+                elif kind == "tracking":
+                    _recognize_tracking(backend, frame, payload, consumer_profiler)
+                else:  # "verify"
+                    _recognize_verify(backend, frame, payload, tracker_state, config, consumer_profiler)
             consumer_profiler.end_frame()
             frame_count += 1
     finally:
@@ -171,13 +193,19 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--every-n", type=int, default=1, help="Process every Nth frame (default: 1, every frame)")
     parser.add_argument("--report", default=os.path.join(here, "perf_report.csv"))
     parser.add_argument("--summary", default=os.path.join(here, "perf_summary.csv"))
+    parser.add_argument(
+        "--no-screen-tracking", action="store_true",
+        help="Disable OCR-based screen change detection (measures the always-full-detect baseline)",
+    )
     return parser.parse_args()
 
 
 def main() -> None:
     args = parse_args()
 
-    frame_count, elapsed, producer_profiler, consumer_profiler = _run(args.video, args.every_n)
+    frame_count, elapsed, producer_profiler, consumer_profiler = _run(
+        args.video, args.every_n, screen_tracking_enabled=not args.no_screen_tracking
+    )
 
     _write_stage_report(args.report, producer_profiler, consumer_profiler)
     _write_summary_report(args.summary, frame_count, elapsed, producer_profiler, consumer_profiler)

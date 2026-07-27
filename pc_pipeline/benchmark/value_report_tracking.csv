@@ -1,0 +1,4451 @@
+time_s,vital_name,ground_truth,predicted,status
+3,Pulse,,2,False Positive
+3,SpO2,100,,Missed
+4,SpO2,100,100,Correct
+4,Tperi,,98.6,False Positive
+5,SpO2,100,100,Correct
+5,Tperi,98.6,98.6,Correct
+6,SpO2,100,100,Correct
+6,Tperi,98.6,98.6,Correct
+7,SpO2,100,100,Correct
+7,Tperi,98.6,98.6,Correct
+8,SpO2,100,100,Correct
+8,Tperi,98.6,98.6,Correct
+9,SpO2,100,100,Correct
+9,Tperi,98.6,98.6,Correct
+10,SpO2,100,100,Correct
+10,Tperi,98.6,98.6,Correct
+11,Pulse,,78,False Positive
+11,SpO2,100,100,Correct
+11,Tperi,98.6,98.6,Correct
+12,Pulse,,78,False Positive
+12,SpO2,99,99,Correct
+12,Tperi,98.6,98.6,Correct
+13,Pulse,78,78,Correct
+13,SpO2,99,99,Correct
+13,HR,,78,False Positive
+13,Tperi,98.6,98.6,Correct
+14,Pulse,78,78,Correct
+14,awRR,,16,False Positive
+14,etCO2,35,,Missed
+14,SpO2,99,99,Correct
+14,HR,78,78,Correct
+14,Tperi,98.6,98.6,Correct
+15,NBP,122/80 (94),122/80 (94),Correct
+15,Pulse,78,78,Correct
+15,awRR,16,16,Correct
+15,etCO2,35,35,Correct
+15,SpO2,100,100,Correct
+15,HR,78,78,Correct
+15,Tperi,98.7,98.7,Correct
+16,NBP,122/80 (94),122/80 (94),Correct
+16,Pulse,78,78,Correct
+16,awRR,16,16,Correct
+16,etCO2,35,35,Correct
+16,SpO2,100,100,Correct
+16,HR,78,78,Correct
+16,Tperi,98.7,98.7,Correct
+17,NBP,122/80 (94),122/80 (94),Correct
+17,Pulse,78,78,Correct
+17,awRR,16,16,Correct
+17,etCO2,35,35,Correct
+17,SpO2,100,100,Correct
+17,HR,78,78,Correct
+17,Tperi,98.7,98.7,Correct
+18,NBP,122/80 (94),122/80 (94),Correct
+18,Pulse,78,78,Correct
+18,awRR,16,16,Correct
+18,etCO2,35,35,Correct
+18,SpO2,100,100,Correct
+18,HR,78,78,Correct
+18,Tperi,98.7,98.7,Correct
+19,NBP,122/80 (94),122/80 (94),Correct
+19,Pulse,78,,Missed
+19,awRR,16,16,Correct
+19,etCO2,35,35,Correct
+19,SpO2,100,100,Correct
+19,HR,79,79,Correct
+19,Tperi,98.7,98.7,Correct
+20,NBP,122/80 (94),122/80 (94),Correct
+20,Pulse,79,,Missed
+20,awRR,16,16,Correct
+20,etCO2,35,35,Correct
+20,SpO2,100,100,Correct
+20,HR,79,79,Correct
+20,Tperi,98.7,98.7,Correct
+21,NBP,122/80 (94),122/80 (94),Correct
+21,Pulse,79,,Missed
+21,awRR,16,16,Correct
+21,etCO2,35,35,Correct
+21,SpO2,100,100,Correct
+21,HR,79,79,Correct
+21,Tperi,98.7,98.,Wrong
+22,NBP,122/80 (94),122/80 (94),Correct
+22,Pulse,79,,Missed
+22,awRR,16,16,Correct
+22,etCO2,35,35,Correct
+22,SpO2,100,100,Correct
+22,HR,79,79,Correct
+22,Tperi,98.7,98.,Wrong
+23,NBP,122/80 (94),122/80 (94),Correct
+23,Pulse,79,,Missed
+23,awRR,16,16,Correct
+23,etCO2,35,35,Correct
+23,SpO2,100,100,Correct
+23,HR,79,79,Correct
+23,Tperi,98.7,98.,Wrong
+24,NBP,122/80 (94),122/80 (94),Correct
+24,Pulse,80,80,Correct
+24,awRR,16,16,Correct
+24,etCO2,35,35,Correct
+24,SpO2,100,100,Correct
+24,HR,80,80,Correct
+24,Tperi,98.7,98.,Wrong
+25,NBP,122/80 (94),122/80 (94),Correct
+25,Pulse,80,80,Correct
+25,awRR,16,16,Correct
+25,etCO2,37,37,Correct
+25,SpO2,100,100,Correct
+25,HR,80,80,Correct
+25,Tperi,98.7,98.,Wrong
+26,NBP,122/80 (94),122/80 (94),Correct
+26,Pulse,80,80,Correct
+26,awRR,16,16,Correct
+26,etCO2,37,37,Correct
+26,SpO2,100,100,Correct
+26,HR,80,80,Correct
+26,Tperi,98.7,98.,Wrong
+27,NBP,122/80 (94),122/80 (94),Correct
+27,Pulse,81,81,Correct
+27,awRR,16,16,Correct
+27,etCO2,37,37,Correct
+27,SpO2,99,99,Correct
+27,HR,81,81,Correct
+27,Tperi,98.8,98.8,Correct
+28,NBP,122/80 (94),122/80 (94),Correct
+28,Pulse,82,82,Correct
+28,awRR,16,16,Correct
+28,etCO2,34,34,Correct
+28,SpO2,99,99,Correct
+28,HR,82,82,Correct
+28,Tperi,98.8,98.8,Correct
+29,NBP,122/80 (94),122/80 (94),Correct
+29,Pulse,82,82,Correct
+29,awRR,16,16,Correct
+29,etCO2,34,34,Correct
+29,SpO2,99,99,Correct
+29,HR,82,82,Correct
+29,Tperi,98.8,98.8,Correct
+30,NBP,122/80 (94),122/80 (94),Correct
+30,Pulse,82,82,Correct
+30,awRR,16,16,Correct
+30,etCO2,34,34,Correct
+30,SpO2,99,99,Correct
+30,HR,82,82,Correct
+30,Tperi,98.8,98.8,Correct
+31,NBP,122/80 (94),122/80 (94),Correct
+31,Pulse,83,83,Correct
+31,awRR,16,16,Correct
+31,etCO2,35,35,Correct
+31,SpO2,99,99,Correct
+31,HR,83,83,Correct
+31,Tperi,98.8,98.8,Correct
+32,NBP,122/80 (94),122/80 (94),Correct
+32,Pulse,83,83,Correct
+32,awRR,16,16,Correct
+32,etCO2,35,35,Correct
+32,SpO2,99,99,Correct
+32,HR,83,83,Correct
+32,Tperi,98.8,98.8,Correct
+33,NBP,122/80 (94),122/80 (94),Correct
+33,Pulse,83,83,Correct
+33,awRR,16,16,Correct
+33,etCO2,35,35,Correct
+33,SpO2,99,99,Correct
+33,HR,83,83,Correct
+33,Tperi,98.8,98.8,Correct
+34,NBP,122/80 (94),122/80 (94),Correct
+34,Pulse,83,83,Correct
+34,awRR,16,16,Correct
+34,etCO2,35,35,Correct
+34,SpO2,99,99,Correct
+34,HR,83,83,Correct
+34,Tperi,98.8,98.8,Correct
+35,NBP,122/80 (94),122/80 (94),Correct
+35,Pulse,83,83,Correct
+35,awRR,16,16,Correct
+35,etCO2,35,35,Correct
+35,SpO2,99,99,Correct
+35,HR,83,83,Correct
+35,Tperi,98.8,98.8,Correct
+36,NBP,122/80 (94),122/80 (94),Correct
+36,Pulse,83,83,Correct
+36,awRR,16,16,Correct
+36,etCO2,37,37,Correct
+36,SpO2,100,100,Correct
+36,HR,84,84,Correct
+36,Tperi,98.8,98.8,Correct
+37,NBP,122/80 (94),122/80 (94),Correct
+37,Pulse,84,84,Correct
+37,awRR,16,16,Correct
+37,etCO2,37,37,Correct
+37,SpO2,100,100,Correct
+37,HR,84,84,Correct
+37,Tperi,98.8,98.8,Correct
+38,NBP,122/80 (94),122/80 (94),Correct
+38,Pulse,84,84,Correct
+38,awRR,16,16,Correct
+38,etCO2,37,37,Correct
+38,SpO2,100,100,Correct
+38,HR,84,84,Correct
+38,Tperi,98.8,98.8,Correct
+39,NBP,122/80 (94),122/80 (94),Correct
+39,Pulse,84,84,Correct
+39,awRR,16,16,Correct
+39,etCO2,35,35,Correct
+39,SpO2,100,100,Correct
+39,HR,84,84,Correct
+39,Tperi,98.9,98.9,Correct
+40,NBP,122/80 (94),122/80 (94),Correct
+40,Pulse,84,84,Correct
+40,awRR,16,16,Correct
+40,etCO2,35,35,Correct
+40,SpO2,100,100,Correct
+40,HR,84,84,Correct
+40,Tperi,98.9,98.9,Correct
+41,NBP,122/80 (94),122/80 (94),Correct
+41,Pulse,84,84,Correct
+41,awRR,16,16,Correct
+41,etCO2,35,35,Correct
+41,SpO2,100,100,Correct
+41,HR,84,84,Correct
+41,Tperi,98.9,98.9,Correct
+42,NBP,122/80 (94),122/80 (94),Correct
+42,Pulse,84,84,Correct
+42,awRR,16,16,Correct
+42,etCO2,35,35,Correct
+42,SpO2,100,100,Correct
+42,HR,84,84,Correct
+42,Tperi,98.9,98.9,Correct
+43,NBP,122/80 (94),122/80 (94),Correct
+43,Pulse,84,84,Correct
+43,awRR,16,16,Correct
+43,etCO2,38,38,Correct
+43,SpO2,100,100,Correct
+43,HR,84,84,Correct
+43,Tperi,98.9,98.9,Correct
+44,NBP,122/80 (94),122/80 (94),Correct
+44,Pulse,84,84,Correct
+44,awRR,16,16,Correct
+44,etCO2,38,38,Correct
+44,SpO2,100,100,Correct
+44,HR,84,84,Correct
+44,Tperi,98.9,98.9,Correct
+45,NBP,122/80 (94),122/80 (94),Correct
+45,Pulse,84,84,Correct
+45,awRR,16,16,Correct
+45,etCO2,38,38,Correct
+45,SpO2,100,100,Correct
+45,HR,84,84,Correct
+45,Tperi,98.9,98.9,Correct
+46,NBP,122/80 (94),122/80 (94),Correct
+46,Pulse,84,84,Correct
+46,awRR,16,16,Correct
+46,etCO2,37,37,Correct
+46,SpO2,100,100,Correct
+46,HR,84,84,Correct
+46,Tperi,98.9,98.9,Correct
+47,NBP,122/80 (94),122/80 (94),Correct
+47,Pulse,85,85,Correct
+47,awRR,16,16,Correct
+47,etCO2,37,37,Correct
+47,SpO2,100,100,Correct
+47,HR,85,85,Correct
+47,Tperi,98.9,98.9,Correct
+48,NBP,122/80 (94),122/80 (94),Correct
+48,Pulse,85,85,Correct
+48,awRR,16,16,Correct
+48,etCO2,37,37,Correct
+48,SpO2,99,99,Correct
+48,HR,85,85,Correct
+48,Tperi,98.9,98.9,Correct
+49,NBP,122/80 (94),122/80 (94),Correct
+49,Pulse,85,85,Correct
+49,awRR,16,16,Correct
+49,etCO2,38,38,Correct
+49,SpO2,99,99,Correct
+49,HR,85,85,Correct
+49,Tperi,98.9,98.9,Correct
+50,NBP,122/80 (94),122/80 (94),Correct
+50,Pulse,85,85,Correct
+50,awRR,16,16,Correct
+50,etCO2,36,36,Correct
+50,SpO2,99,99,Correct
+50,HR,85,85,Correct
+50,Tperi,98.9,98.9,Correct
+51,NBP,122/80 (94),122/80 (94),Correct
+51,Pulse,85,85,Correct
+51,awRR,16,16,Correct
+51,etCO2,36,36,Correct
+51,SpO2,99,99,Correct
+51,HR,86,86,Correct
+51,Tperi,98.9,98.9,Correct
+52,NBP,122/80 (94),122/80 (94),Correct
+52,Pulse,86,86,Correct
+52,awRR,16,16,Correct
+52,etCO2,36,36,Correct
+52,SpO2,100,100,Correct
+52,HR,86,86,Correct
+52,Tperi,99.0,99.,Wrong
+53,NBP,122/80 (94),122/80 (94),Correct
+53,Pulse,86,86,Correct
+53,awRR,16,16,Correct
+53,etCO2,35,35,Correct
+53,SpO2,100,100,Correct
+53,HR,86,86,Correct
+53,Tperi,99.0,99.,Wrong
+54,NBP,122/80 (94),122/80 (94),Correct
+54,Pulse,86,86,Correct
+54,awRR,16,16,Correct
+54,etCO2,35,35,Correct
+54,SpO2,100,100,Correct
+54,HR,86,86,Correct
+54,Tperi,99.0,99.,Wrong
+55,NBP,122/80 (94),122/80 (94),Correct
+55,Pulse,86,86,Correct
+55,awRR,16,16,Correct
+55,etCO2,35,35,Correct
+55,SpO2,100,100,Correct
+55,HR,86,86,Correct
+55,Tperi,99.0,99.,Wrong
+56,NBP,122/80 (94),122/80 (94),Correct
+56,Pulse,86,86,Correct
+56,awRR,16,16,Correct
+56,etCO2,39,39,Correct
+56,SpO2,100,100,Correct
+56,HR,86,86,Correct
+56,Tperi,99.0,99.,Wrong
+57,NBP,122/80 (94),122/80 (94),Correct
+57,Pulse,86,86,Correct
+57,awRR,16,16,Correct
+57,etCO2,39,39,Correct
+57,SpO2,100,100,Correct
+57,HR,86,86,Correct
+57,Tperi,99.0,99.,Wrong
+58,NBP,122/80 (94),122/80 (94),Correct
+58,Pulse,86,86,Correct
+58,awRR,16,16,Correct
+58,etCO2,39,39,Correct
+58,SpO2,100,100,Correct
+58,HR,86,86,Correct
+58,Tperi,99.0,99.,Wrong
+59,NBP,122/80 (94),122/80 (94),Correct
+59,Pulse,86,86,Correct
+59,awRR,16,16,Correct
+59,etCO2,39,39,Correct
+59,SpO2,100,100,Correct
+59,HR,86,86,Correct
+59,Tperi,99.0,99.,Wrong
+60,NBP,122/80 (94),122/80 (94),Correct
+60,Pulse,87,87,Correct
+60,awRR,16,16,Correct
+60,etCO2,38,38,Correct
+60,SpO2,100,100,Correct
+60,HR,87,87,Correct
+60,Tperi,99.0,99.,Wrong
+61,NBP,122/80 (94),122/80 (94),Correct
+61,Pulse,87,87,Correct
+61,awRR,16,16,Correct
+61,etCO2,38,38,Correct
+61,SpO2,100,100,Correct
+61,HR,87,87,Correct
+61,Tperi,99.0,99.,Wrong
+62,NBP,122/80 (94),122/80 (94),Correct
+62,Pulse,87,87,Correct
+62,awRR,16,16,Correct
+62,etCO2,38,38,Correct
+62,SpO2,100,100,Correct
+62,HR,87,87,Correct
+62,Tperi,99.0,99.,Wrong
+63,NBP,122/80 (94),122/80 (94),Correct
+63,Pulse,87,87,Correct
+63,awRR,16,16,Correct
+63,etCO2,39,39,Correct
+63,SpO2,100,100,Correct
+63,HR,88,88,Correct
+63,Tperi,99.0,99.,Wrong
+64,NBP,122/80 (94),122/80 (94),Correct
+64,Pulse,87,87,Correct
+64,awRR,16,16,Correct
+64,etCO2,37,37,Correct
+64,SpO2,100,100,Correct
+64,HR,88,88,Correct
+64,Tperi,99.1,99.,Wrong
+65,NBP,122/80 (94),122/80 (94),Correct
+65,Pulse,87,87,Correct
+65,awRR,16,16,Correct
+65,etCO2,37,37,Correct
+65,SpO2,100,100,Correct
+65,HR,88,88,Correct
+65,Tperi,99.1,99.,Wrong
+66,NBP,122/80 (94),122/80 (94),Correct
+66,Pulse,87,87,Correct
+66,awRR,16,16,Correct
+66,etCO2,36,36,Correct
+66,SpO2,100,100,Correct
+66,HR,87,87,Correct
+66,Tperi,99.1,99.,Wrong
+67,NBP,122/80 (94),122/80 (94),Correct
+67,Pulse,87,87,Correct
+67,awRR,16,16,Correct
+67,etCO2,36,36,Correct
+67,SpO2,100,100,Correct
+67,HR,87,87,Correct
+67,Tperi,99.1,99.,Wrong
+68,NBP,122/80 (94),122/80 (94),Correct
+68,Pulse,87,87,Correct
+68,awRR,16,16,Correct
+68,etCO2,36,36,Correct
+68,SpO2,100,100,Correct
+68,HR,87,87,Correct
+68,Tperi,99.1,99.,Wrong
+69,NBP,122/80 (94),122/80 (94),Correct
+69,Pulse,87,87,Correct
+69,awRR,16,16,Correct
+69,etCO2,37,37,Correct
+69,SpO2,100,100,Correct
+69,HR,87,87,Correct
+69,Tperi,99.1,99.,Wrong
+70,NBP,122/80 (94),122/80 (94),Correct
+70,Pulse,87,87,Correct
+70,awRR,16,16,Correct
+70,etCO2,39,39,Correct
+70,SpO2,100,100,Correct
+70,HR,87,87,Correct
+70,Tperi,99.1,99.,Wrong
+71,NBP,122/80 (94),122/80 (94),Correct
+71,Pulse,87,87,Correct
+71,awRR,16,16,Correct
+71,etCO2,39,39,Correct
+71,SpO2,100,100,Correct
+71,HR,87,87,Correct
+71,Tperi,99.1,99.,Wrong
+72,NBP,122/80 (94),122/80 (94),Correct
+72,Pulse,87,87,Correct
+72,awRR,16,16,Correct
+72,etCO2,39,39,Correct
+72,SpO2,100,100,Correct
+72,HR,87,87,Correct
+72,Tperi,99.1,99.,Wrong
+73,Pulse,87,87,Correct
+73,awRR,16,16,Correct
+73,etCO2,39,39,Correct
+73,SpO2,100,100,Correct
+73,HR,87,87,Correct
+73,Tperi,99.1,99.,Wrong
+74,Pulse,87,87,Correct
+74,awRR,16,16,Correct
+74,etCO2,40,40,Correct
+74,SpO2,100,100,Correct
+74,HR,87,87,Correct
+74,Tperi,99.1,99.,Wrong
+75,NBP,134/83 (100),134/83 (100),Correct
+75,Pulse,87,87,Correct
+75,awRR,16,16,Correct
+75,etCO2,40,40,Correct
+75,SpO2,100,100,Correct
+75,HR,87,87,Correct
+75,Tperi,99.1,99.,Wrong
+76,NBP,134/83 (100),134/83 (100),Correct
+76,Pulse,87,87,Correct
+76,awRR,16,16,Correct
+76,etCO2,40,40,Correct
+76,SpO2,100,100,Correct
+76,HR,87,87,Correct
+76,Tperi,99.1,99.,Wrong
+77,NBP,134/83 (100),134/83 (100),Correct
+77,Pulse,88,88,Correct
+77,awRR,16,16,Correct
+77,etCO2,39,39,Correct
+77,SpO2,100,100,Correct
+77,HR,88,88,Correct
+77,Tperi,99.1,99.,Wrong
+78,NBP,134/83 (100),134/83 (100),Correct
+78,Pulse,88,88,Correct
+78,awRR,16,16,Correct
+78,etCO2,39,39,Correct
+78,SpO2,100,100,Correct
+78,HR,88,88,Correct
+78,Tperi,99.1,99.,Wrong
+79,NBP,134/83 (100),134/83 (100),Correct
+79,Pulse,89,89,Correct
+79,awRR,16,16,Correct
+79,etCO2,39,39,Correct
+79,SpO2,99,99,Correct
+79,HR,89,89,Correct
+79,Tperi,99.1,99.,Wrong
+80,NBP,134/83 (100),134/83 (100),Correct
+80,Pulse,89,89,Correct
+80,awRR,16,16,Correct
+80,etCO2,38,38,Correct
+80,SpO2,99,99,Correct
+80,HR,89,89,Correct
+80,Tperi,99.1,99.,Wrong
+81,NBP,134/83 (100),134/83 (100),Correct
+81,Pulse,89,89,Correct
+81,awRR,16,16,Correct
+81,etCO2,38,38,Correct
+81,SpO2,99,99,Correct
+81,HR,89,89,Correct
+81,Tperi,99.1,99.,Wrong
+82,NBP,134/83 (100),134/83 (100),Correct
+82,Pulse,89,89,Correct
+82,awRR,16,16,Correct
+82,etCO2,38,38,Correct
+82,SpO2,99,99,Correct
+82,HR,90,90,Correct
+82,Tperi,99.1,99.,Wrong
+83,NBP,134/83 (100),134/83 (100),Correct
+83,Pulse,89,89,Correct
+83,awRR,16,16,Correct
+83,etCO2,38,38,Correct
+83,SpO2,99,99,Correct
+83,HR,90,90,Correct
+83,Tperi,99.1,99.,Wrong
+84,NBP,134/83 (100),134/83 (100),Correct
+84,Pulse,89,89,Correct
+84,awRR,16,16,Correct
+84,etCO2,39,39,Correct
+84,SpO2,99,99,Correct
+84,HR,90,90,Correct
+84,Tperi,99.1,99.,Wrong
+85,NBP,134/83 (100),134/83 (100),Correct
+85,Pulse,90,90,Correct
+85,awRR,16,16,Correct
+85,etCO2,38,38,Correct
+85,SpO2,99,99,Correct
+85,HR,90,90,Correct
+85,Tperi,99.1,99.,Wrong
+86,NBP,134/83 (100),134/83 (100),Correct
+86,Pulse,90,90,Correct
+86,awRR,16,16,Correct
+86,etCO2,38,38,Correct
+86,SpO2,99,99,Correct
+86,HR,90,90,Correct
+86,Tperi,99.1,99.,Wrong
+87,NBP,134/83 (100),134/83 (100),Correct
+87,Pulse,90,90,Correct
+87,awRR,16,16,Correct
+87,etCO2,38,38,Correct
+87,SpO2,99,99,Correct
+87,HR,90,90,Correct
+87,Tperi,99.1,99.,Wrong
+88,NBP,134/83 (100),134/83 (100),Correct
+88,Pulse,89,89,Correct
+88,awRR,16,16,Correct
+88,etCO2,38,38,Correct
+88,SpO2,100,100,Correct
+88,HR,89,89,Correct
+88,Tperi,99.2,99.2,Correct
+89,NBP,134/83 (100),134/83 (100),Correct
+89,Pulse,89,89,Correct
+89,awRR,16,16,Correct
+89,etCO2,38,38,Correct
+89,SpO2,100,100,Correct
+89,HR,89,89,Correct
+89,Tperi,99.2,99.2,Correct
+90,NBP,134/83 (100),134/83 (100),Correct
+90,Pulse,89,89,Correct
+90,awRR,16,16,Correct
+90,etCO2,39,39,Correct
+90,SpO2,100,100,Correct
+90,HR,89,89,Correct
+90,Tperi,99.2,99.2,Correct
+91,NBP,134/83 (100),134/83 (100),Correct
+91,Pulse,89,89,Correct
+91,awRR,16,16,Correct
+91,etCO2,38,38,Correct
+91,SpO2,100,100,Correct
+91,HR,89,89,Correct
+91,Tperi,99.2,99.2,Correct
+92,NBP,134/83 (100),134/83 (100),Correct
+92,Pulse,89,89,Correct
+92,awRR,16,16,Correct
+92,etCO2,38,38,Correct
+92,SpO2,100,100,Correct
+92,HR,89,89,Correct
+92,Tperi,99.2,99.2,Correct
+93,NBP,134/83 (100),134/83 (100),Correct
+93,Pulse,89,89,Correct
+93,awRR,16,16,Correct
+93,etCO2,38,38,Correct
+93,SpO2,100,100,Correct
+93,HR,89,89,Correct
+93,Tperi,99.2,99.2,Correct
+94,NBP,134/83 (100),134/83 (100),Correct
+94,Pulse,89,89,Correct
+94,awRR,16,16,Correct
+94,etCO2,37,37,Correct
+94,SpO2,100,100,Correct
+94,HR,89,89,Correct
+94,Tperi,99.2,99.2,Correct
+95,NBP,134/83 (100),134/83 (100),Correct
+95,Pulse,89,89,Correct
+95,awRR,16,16,Correct
+95,etCO2,37,37,Correct
+95,SpO2,100,100,Correct
+95,HR,89,89,Correct
+95,Tperi,99.2,99.2,Correct
+96,NBP,134/83 (100),134/83 (100),Correct
+96,Pulse,89,89,Correct
+96,awRR,16,16,Correct
+96,etCO2,37,37,Correct
+96,SpO2,100,100,Correct
+96,HR,89,89,Correct
+96,Tperi,99.2,99.2,Correct
+97,NBP,134/83 (100),134/83 (100),Correct
+97,Pulse,89,89,Correct
+97,awRR,16,16,Correct
+97,etCO2,38,38,Correct
+97,SpO2,100,100,Correct
+97,HR,89,89,Correct
+97,Tperi,99.2,99.2,Correct
+98,NBP,134/83 (100),134/83 (100),Correct
+98,Pulse,89,89,Correct
+98,awRR,16,16,Correct
+98,etCO2,38,38,Correct
+98,SpO2,100,100,Correct
+98,HR,89,89,Correct
+98,Tperi,99.2,99.2,Correct
+99,NBP,134/83 (100),134/83 (100),Correct
+99,Pulse,90,90,Correct
+99,awRR,16,16,Correct
+99,etCO2,39,39,Correct
+99,SpO2,100,100,Correct
+99,HR,90,90,Correct
+99,Tperi,99.2,99.2,Correct
+100,NBP,134/83 (100),134/83 (100),Correct
+100,Pulse,90,90,Correct
+100,awRR,16,16,Correct
+100,etCO2,39,39,Correct
+100,SpO2,99,99,Correct
+100,HR,90,90,Correct
+100,Tperi,99.3,99.3,Correct
+101,NBP,134/83 (100),134/83 (100),Correct
+101,Pulse,90,90,Correct
+101,awRR,16,16,Correct
+101,etCO2,39,39,Correct
+101,SpO2,99,99,Correct
+101,HR,90,90,Correct
+101,Tperi,99.3,99.3,Correct
+102,NBP,134/83 (100),134/83 (100),Correct
+102,Pulse,90,90,Correct
+102,awRR,16,16,Correct
+102,etCO2,38,38,Correct
+102,SpO2,99,99,Correct
+102,HR,90,90,Correct
+102,Tperi,99.3,99.3,Correct
+103,NBP,134/83 (100),134/83 (100),Correct
+103,Pulse,91,,Missed
+103,awRR,16,16,Correct
+103,etCO2,38,38,Correct
+103,SpO2,99,99,Correct
+103,HR,91,91,Correct
+103,Tperi,99.3,99.3,Correct
+104,NBP,134/83 (100),134/83 (100),Correct
+104,Pulse,91,,Missed
+104,awRR,16,16,Correct
+104,etCO2,38,38,Correct
+104,SpO2,99,,Missed
+104,HR,91,91,Correct
+104,Tperi,99.3,99.3,Correct
+105,NBP,134/83 (100),134/83 (100),Correct
+105,Pulse,91,,Missed
+105,awRR,16,16,Correct
+105,etCO2,41,41,Correct
+105,SpO2,99,99,Correct
+105,HR,91,91,Correct
+105,Tperi,99.3,99.3,Correct
+106,NBP,134/83 (100),134/83 (100),Correct
+106,Pulse,92,92,Correct
+106,awRR,16,16,Correct
+106,etCO2,41,41,Correct
+106,SpO2,99,99,Correct
+106,HR,92,92,Correct
+106,Tperi,99.3,99.3,Correct
+107,NBP,134/83 (100),134/83 (100),Correct
+107,Pulse,92,92,Correct
+107,awRR,16,16,Correct
+107,etCO2,41,41,Correct
+107,SpO2,100,100,Correct
+107,HR,92,92,Correct
+107,Tperi,99.3,99.3,Correct
+108,NBP,134/83 (100),134/83 (100),Correct
+108,Pulse,92,92,Correct
+108,awRR,16,16,Correct
+108,etCO2,40,40,Correct
+108,SpO2,100,100,Correct
+108,HR,92,92,Correct
+108,Tperi,99.3,99.3,Correct
+109,NBP,134/83 (100),134/83 (100),Correct
+109,Pulse,92,92,Correct
+109,awRR,16,16,Correct
+109,etCO2,40,40,Correct
+109,SpO2,100,100,Correct
+109,HR,92,92,Correct
+109,Tperi,99.3,99.3,Correct
+110,NBP,134/83 (100),134/83 (100),Correct
+110,Pulse,92,92,Correct
+110,awRR,16,16,Correct
+110,etCO2,40,40,Correct
+110,SpO2,100,100,Correct
+110,HR,92,92,Correct
+110,Tperi,99.3,99.3,Correct
+111,NBP,134/83 (100),134/83 (100),Correct
+111,Pulse,93,93,Correct
+111,awRR,16,16,Correct
+111,etCO2,40,40,Correct
+111,SpO2,100,100,Correct
+111,HR,93,93,Correct
+111,Tperi,99.3,99.3,Correct
+112,NBP,134/83 (100),134/83 (100),Correct
+112,Pulse,93,93,Correct
+112,awRR,16,16,Correct
+112,etCO2,40,40,Correct
+112,SpO2,99,99,Correct
+112,HR,93,93,Correct
+112,Tperi,99.4,99.,Wrong
+113,NBP,134/83 (100),134/83 (100),Correct
+113,Pulse,93,93,Correct
+113,awRR,16,16,Correct
+113,etCO2,38,38,Correct
+113,SpO2,99,99,Correct
+113,HR,93,93,Correct
+113,Tperi,99.4,99.,Wrong
+114,NBP,134/83 (100),134/83 (100),Correct
+114,Pulse,94,94,Correct
+114,awRR,16,16,Correct
+114,etCO2,38,38,Correct
+114,SpO2,99,99,Correct
+114,HR,94,94,Correct
+114,Tperi,99.4,99.,Wrong
+115,NBP,134/83 (100),134/83 (100),Correct
+115,Pulse,95,95,Correct
+115,awRR,16,16,Correct
+115,etCO2,42,42,Correct
+115,SpO2,100,100,Correct
+115,HR,95,95,Correct
+115,Tperi,99.4,99.,Wrong
+116,NBP,134/83 (100),134/83 (100),Correct
+116,Pulse,95,95,Correct
+116,awRR,16,16,Correct
+116,etCO2,42,42,Correct
+116,SpO2,100,100,Correct
+116,HR,95,95,Correct
+116,Tperi,99.4,99.,Wrong
+117,NBP,134/83 (100),134/83 (100),Correct
+117,Pulse,96,96,Correct
+117,awRR,16,16,Correct
+117,etCO2,42,42,Correct
+117,SpO2,100,100,Correct
+117,HR,96,96,Correct
+117,Tperi,99.4,99.,Wrong
+118,NBP,134/83 (100),134/83 (100),Correct
+118,Pulse,96,96,Correct
+118,awRR,16,16,Correct
+118,etCO2,42,42,Correct
+118,SpO2,100,100,Correct
+118,HR,96,96,Correct
+118,Tperi,99.4,99.,Wrong
+119,NBP,134/83 (100),134/83 (100),Correct
+119,Pulse,96,96,Correct
+119,awRR,16,16,Correct
+119,etCO2,41,41,Correct
+119,SpO2,100,100,Correct
+119,HR,97,97,Correct
+119,Tperi,99.4,99.,Wrong
+120,NBP,134/83 (100),134/83 (100),Correct
+120,Pulse,97,97,Correct
+120,awRR,16,16,Correct
+120,etCO2,41,41,Correct
+120,SpO2,100,100,Correct
+120,HR,97,97,Correct
+120,Tperi,99.4,99.,Wrong
+121,NBP,134/83 (100),134/83 (100),Correct
+121,Pulse,97,97,Correct
+121,awRR,16,16,Correct
+121,etCO2,41,41,Correct
+121,SpO2,100,100,Correct
+121,HR,97,97,Correct
+121,Tperi,99.4,99.,Wrong
+122,NBP,134/83 (100),134/83 (100),Correct
+122,Pulse,97,97,Correct
+122,awRR,16,16,Correct
+122,etCO2,39,39,Correct
+122,SpO2,100,100,Correct
+122,HR,97,97,Correct
+122,Tperi,99.4,99.,Wrong
+123,NBP,134/83 (100),134/83 (100),Correct
+123,Pulse,97,97,Correct
+123,awRR,16,16,Correct
+123,etCO2,39,39,Correct
+123,SpO2,100,100,Correct
+123,HR,97,97,Correct
+123,Tperi,99.5,99.5,Correct
+124,NBP,134/83 (100),134/83 (100),Correct
+124,Pulse,97,97,Correct
+124,awRR,16,16,Correct
+124,etCO2,39,39,Correct
+124,SpO2,100,100,Correct
+124,HR,97,97,Correct
+124,Tperi,99.5,99.5,Correct
+125,NBP,134/83 (100),134/83 (100),Correct
+125,Pulse,96,96,Correct
+125,awRR,16,16,Correct
+125,etCO2,39,39,Correct
+125,SpO2,100,100,Correct
+125,HR,96,96,Correct
+125,Tperi,99.5,99.5,Correct
+126,NBP,134/83 (100),134/83 (100),Correct
+126,Pulse,96,96,Correct
+126,awRR,16,16,Correct
+126,etCO2,40,40,Correct
+126,SpO2,100,100,Correct
+126,HR,96,96,Correct
+126,Tperi,99.5,99.5,Correct
+127,NBP,134/83 (100),134/83 (100),Correct
+127,Pulse,96,96,Correct
+127,awRR,16,16,Correct
+127,etCO2,42,42,Correct
+127,SpO2,100,100,Correct
+127,HR,96,96,Correct
+127,Tperi,99.5,99.5,Correct
+128,NBP,134/83 (100),134/83 (100),Correct
+128,Pulse,95,95,Correct
+128,awRR,16,16,Correct
+128,etCO2,42,42,Correct
+128,SpO2,99,99,Correct
+128,HR,95,95,Correct
+128,Tperi,99.5,99.5,Correct
+129,NBP,134/83 (100),134/83 (100),Correct
+129,Pulse,95,95,Correct
+129,awRR,16,16,Correct
+129,etCO2,43,43,Correct
+129,SpO2,99,99,Correct
+129,HR,95,95,Correct
+129,Tperi,99.5,99.5,Correct
+130,NBP,134/83 (100),134/83 (100),Correct
+130,Pulse,95,95,Correct
+130,awRR,16,16,Correct
+130,etCO2,43,43,Correct
+130,SpO2,99,99,Correct
+130,HR,95,95,Correct
+130,Tperi,99.5,99.5,Correct
+131,NBP,134/83 (100),134/83 (100),Correct
+131,Pulse,95,95,Correct
+131,awRR,16,16,Correct
+131,etCO2,43,43,Correct
+131,SpO2,99,99,Correct
+131,HR,95,95,Correct
+131,Tperi,99.5,99.5,Correct
+132,NBP,134/83 (100),134/83 (100),Correct
+132,Pulse,95,95,Correct
+132,awRR,16,16,Correct
+132,etCO2,43,43,Correct
+132,SpO2,99,99,Correct
+132,HR,95,95,Correct
+132,Tperi,99.5,99.5,Correct
+133,Pulse,96,96,Correct
+133,awRR,16,16,Correct
+133,etCO2,42,42,Correct
+133,SpO2,99,99,Correct
+133,HR,96,96,Correct
+133,Tperi,99.5,99.5,Correct
+134,Pulse,96,96,Correct
+134,awRR,16,16,Correct
+134,etCO2,42,42,Correct
+134,SpO2,99,99,Correct
+134,HR,96,96,Correct
+134,Tperi,99.5,99.5,Correct
+135,NBP,140/84 (103),140/84 (103),Correct
+135,Pulse,97,97,Correct
+135,awRR,16,16,Correct
+135,etCO2,42,42,Correct
+135,SpO2,99,99,Correct
+135,HR,97,97,Correct
+135,Tperi,99.5,99.5,Correct
+136,NBP,140/84 (103),140/84 (103),Correct
+136,Pulse,97,97,Correct
+136,awRR,16,16,Correct
+136,etCO2,42,42,Correct
+136,SpO2,100,100,Correct
+136,HR,97,97,Correct
+136,Tperi,99.6,99.6,Correct
+137,NBP,140/84 (103),140/84 (103),Correct
+137,Pulse,98,98,Correct
+137,awRR,16,16,Correct
+137,etCO2,43,43,Correct
+137,SpO2,100,100,Correct
+137,HR,98,98,Correct
+137,Tperi,99.6,99.6,Correct
+138,NBP,140/84 (103),140/84 (103),Correct
+138,Pulse,98,98,Correct
+138,awRR,16,16,Correct
+138,etCO2,43,43,Correct
+138,SpO2,100,100,Correct
+138,HR,98,98,Correct
+138,Tperi,99.6,99.6,Correct
+139,NBP,140/84 (103),140/84 (103),Correct
+139,Pulse,98,98,Correct
+139,awRR,16,16,Correct
+139,etCO2,43,43,Correct
+139,SpO2,100,100,Correct
+139,HR,98,98,Correct
+139,Tperi,99.6,99.6,Correct
+140,NBP,140/84 (103),140/84 (103),Correct
+140,Pulse,99,99,Correct
+140,awRR,16,16,Correct
+140,etCO2,43,43,Correct
+140,SpO2,100,100,Correct
+140,HR,99,99,Correct
+140,Tperi,99.6,99.6,Correct
+141,NBP,140/84 (103),140/84 (103),Correct
+141,Pulse,99,99,Correct
+141,awRR,16,16,Correct
+141,etCO2,43,43,Correct
+141,SpO2,100,100,Correct
+141,HR,99,99,Correct
+141,Tperi,99.6,99.6,Correct
+142,NBP,140/84 (103),140/84 (103),Correct
+142,Pulse,99,99,Correct
+142,awRR,16,16,Correct
+142,etCO2,43,43,Correct
+142,SpO2,100,100,Correct
+142,HR,100,s 100,Wrong
+142,Tperi,99.6,99.6,Correct
+143,NBP,140/84 (103),140/84 (103),Correct
+143,Pulse,100,100,Correct
+143,awRR,16,16,Correct
+143,etCO2,43,43,Correct
+143,SpO2,100,100,Correct
+143,HR,100,s 100,Wrong
+143,Tperi,99.6,99.6,Correct
+144,NBP,140/84 (103),140/84 (103),Correct
+144,Pulse,100,100,Correct
+144,awRR,16,16,Correct
+144,etCO2,43,43,Correct
+144,SpO2,100,100,Correct
+144,HR,100,s 100,Wrong
+144,Tperi,99.6,99.6,Correct
+145,NBP,140/84 (103),140/84 (103),Correct
+145,Pulse,100,100,Correct
+145,awRR,16,16,Correct
+145,etCO2,43,43,Correct
+145,SpO2,100,100,Correct
+145,HR,100,s 100,Wrong
+145,Tperi,99.6,99.6,Correct
+146,NBP,140/84 (103),140/84 (103),Correct
+146,Pulse,100,100,Correct
+146,awRR,16,16,Correct
+146,etCO2,43,43,Correct
+146,SpO2,100,100,Correct
+146,HR,100,s 100,Wrong
+146,Tperi,99.6,99.6,Correct
+147,NBP,140/84 (103),140/84 (103),Correct
+147,Pulse,100,100,Correct
+147,awRR,16,16,Correct
+147,etCO2,43,43,Correct
+147,SpO2,100,100,Correct
+147,HR,100,100,Correct
+147,Tperi,99.6,99.6,Correct
+148,NBP,140/84 (103),140/84 (103),Correct
+148,Pulse,100,100,Correct
+148,awRR,16,16,Correct
+148,etCO2,42,42,Correct
+148,SpO2,99,99,Correct
+148,HR,100,100,Correct
+148,Tperi,99.7,99.,Wrong
+149,NBP,140/84 (103),140/84 (103),Correct
+149,Pulse,100,100,Correct
+149,awRR,16,16,Correct
+149,etCO2,42,42,Correct
+149,SpO2,99,99,Correct
+149,HR,100,100,Correct
+149,Tperi,99.7,99.,Wrong
+150,NBP,140/84 (103),140/84 (103),Correct
+150,Pulse,100,100,Correct
+150,awRR,16,16,Correct
+150,etCO2,42,42,Correct
+150,SpO2,99,99,Correct
+150,HR,100,100,Correct
+150,Tperi,99.7,99.,Wrong
+151,NBP,140/84 (103),140/84 (103),Correct
+151,Pulse,100,100,Correct
+151,awRR,16,16,Correct
+151,etCO2,41,41,Correct
+151,SpO2,99,99,Correct
+151,HR,100,100,Correct
+151,Tperi,99.7,99.,Wrong
+152,NBP,140/84 (103),140/84 (103),Correct
+152,Pulse,100,100,Correct
+152,awRR,16,16,Correct
+152,etCO2,41,41,Correct
+152,SpO2,100,100,Correct
+152,HR,100,100,Correct
+152,Tperi,99.7,99.,Wrong
+153,NBP,140/84 (103),140/84 (103),Correct
+153,Pulse,100,100,Correct
+153,awRR,16,16,Correct
+153,etCO2,41,41,Correct
+153,SpO2,100,100,Correct
+153,HR,100,100,Correct
+153,Tperi,99.7,99.,Wrong
+154,NBP,140/84 (103),140/84 (103),Correct
+154,Pulse,100,100,Correct
+154,awRR,16,16,Correct
+154,etCO2,44,44,Correct
+154,SpO2,100,100,Correct
+154,HR,100,100,Correct
+154,Tperi,99.7,99.,Wrong
+155,NBP,140/84 (103),140/84 (103),Correct
+155,Pulse,100,100,Correct
+155,awRR,16,16,Correct
+155,etCO2,44,44,Correct
+155,SpO2,100,100,Correct
+155,HR,100,100,Correct
+155,Tperi,99.7,99.,Wrong
+156,NBP,140/84 (103),140/84 (103),Correct
+156,Pulse,100,100,Correct
+156,awRR,16,16,Correct
+156,etCO2,44,44,Correct
+156,SpO2,100,100,Correct
+156,HR,100,100,Correct
+156,Tperi,99.7,99.,Wrong
+157,NBP,140/84 (103),140/84 (103),Correct
+157,Pulse,100,100,Correct
+157,awRR,16,16,Correct
+157,etCO2,42,42,Correct
+157,SpO2,100,100,Correct
+157,HR,100,100,Correct
+157,Tperi,99.7,99.,Wrong
+158,NBP,140/84 (103),140/84 (103),Correct
+158,Pulse,100,101,Wrong
+158,awRR,16,16,Correct
+158,etCO2,42,42,Correct
+158,SpO2,100,100,Correct
+158,HR,101,3 101,Wrong
+158,Tperi,99.7,99.,Wrong
+159,NBP,140/84 (103),140/84 (103),Correct
+159,Pulse,101,101,Correct
+159,awRR,16,16,Correct
+159,etCO2,42,42,Correct
+159,SpO2,100,100,Correct
+159,HR,101,3 101,Wrong
+159,Tperi,99.7,99.,Wrong
+160,NBP,140/84 (103),140/84 (103),Correct
+160,Pulse,101,101,Correct
+160,awRR,16,16,Correct
+160,etCO2,42,42,Correct
+160,SpO2,100,100,Correct
+160,HR,101,3 101,Wrong
+160,Tperi,99.8,99.8,Correct
+161,NBP,140/84 (103),140/84 (103),Correct
+161,Pulse,101,101,Correct
+161,awRR,16,16,Correct
+161,etCO2,43,43,Correct
+161,SpO2,100,100,Correct
+161,HR,101,3 101,Wrong
+161,Tperi,99.8,99.8,Correct
+162,NBP,140/84 (103),140/84 (103),Correct
+162,Pulse,101,101,Correct
+162,awRR,16,16,Correct
+162,etCO2,43,43,Correct
+162,SpO2,100,100,Correct
+162,HR,101,3 101,Wrong
+162,Tperi,99.8,99.8,Correct
+163,NBP,140/84 (103),140/84 (103),Correct
+163,Pulse,102,102,Correct
+163,awRR,16,16,Correct
+163,etCO2,43,43,Correct
+163,SpO2,100,100,Correct
+163,HR,102,102,Correct
+163,Tperi,99.8,99.8,Correct
+164,NBP,140/84 (103),140/84 (103),Correct
+164,Pulse,102,102,Correct
+164,awRR,16,16,Correct
+164,etCO2,43,43,Correct
+164,SpO2,100,100,Correct
+164,HR,102,102,Correct
+164,Tperi,99.8,99.8,Correct
+165,NBP,140/84 (103),140/84 (103),Correct
+165,Pulse,102,102,Correct
+165,awRR,16,16,Correct
+165,etCO2,43,43,Correct
+165,SpO2,100,100,Correct
+165,HR,102,102,Correct
+165,Tperi,99.8,99.8,Correct
+166,NBP,140/84 (103),140/84 (103),Correct
+166,Pulse,102,102,Correct
+166,awRR,16,16,Correct
+166,etCO2,43,43,Correct
+166,SpO2,100,100,Correct
+166,HR,102,102,Correct
+166,Tperi,99.8,99.8,Correct
+167,NBP,140/84 (103),140/84 (103),Correct
+167,Pulse,103,103,Correct
+167,awRR,16,16,Correct
+167,etCO2,43,43,Correct
+167,SpO2,100,100,Correct
+167,HR,103,103,Correct
+167,Tperi,99.8,99.8,Correct
+168,NBP,140/84 (103),140/84 (103),Correct
+168,Pulse,103,103,Correct
+168,awRR,16,16,Correct
+168,etCO2,44,44,Correct
+168,SpO2,100,100,Correct
+168,HR,103,103,Correct
+168,Tperi,99.8,99.,Wrong
+169,NBP,140/84 (103),140/84 (103),Correct
+169,Pulse,103,103,Correct
+169,awRR,16,16,Correct
+169,etCO2,44,44,Correct
+169,SpO2,100,100,Correct
+169,HR,103,103,Correct
+169,Tperi,99.8,99.,Wrong
+170,NBP,140/84 (103),140/84 (103),Correct
+170,Pulse,103,103,Correct
+170,awRR,16,16,Correct
+170,etCO2,44,44,Correct
+170,SpO2,100,100,Correct
+170,HR,103,103,Correct
+170,Tperi,99.8,99.,Wrong
+171,NBP,140/84 (103),140/84 (103),Correct
+171,Pulse,103,103,Correct
+171,awRR,16,16,Correct
+171,etCO2,44,44,Correct
+171,SpO2,100,100,Correct
+171,HR,103,103,Correct
+171,Tperi,99.8,99.,Wrong
+172,NBP,140/84 (103),140/84 (103),Correct
+172,Pulse,104,104,Correct
+172,awRR,16,16,Correct
+172,etCO2,43,43,Correct
+172,SpO2,100,100,Correct
+172,HR,104,104,Correct
+172,Tperi,99.9,99.9,Correct
+173,NBP,140/84 (103),140/84 (103),Correct
+173,Pulse,104,104,Correct
+173,awRR,16,16,Correct
+173,etCO2,43,43,Correct
+173,SpO2,100,100,Correct
+173,HR,104,104,Correct
+173,Tperi,99.9,99.9,Correct
+174,NBP,140/84 (103),140/84 (103),Correct
+174,Pulse,104,104,Correct
+174,awRR,16,16,Correct
+174,etCO2,43,43,Correct
+174,SpO2,100,100,Correct
+174,HR,104,104,Correct
+174,Tperi,99.9,99.9,Correct
+175,NBP,140/84 (103),140/84 (103),Correct
+175,Pulse,104,104,Correct
+175,awRR,16,16,Correct
+175,etCO2,44,44,Correct
+175,SpO2,100,100,Correct
+175,HR,104,104,Correct
+175,Tperi,99.9,99.,Wrong
+176,NBP,140/84 (103),140/84 (103),Correct
+176,Pulse,104,104,Correct
+176,awRR,16,16,Correct
+176,etCO2,43,43,Correct
+176,SpO2,100,100,Correct
+176,HR,104,104,Correct
+176,Tperi,99.9,99.,Wrong
+177,NBP,140/84 (103),140/84 (103),Correct
+177,Pulse,104,104,Correct
+177,awRR,16,16,Correct
+177,etCO2,43,43,Correct
+177,SpO2,100,100,Correct
+177,HR,104,104,Correct
+177,Tperi,99.9,99.,Wrong
+178,NBP,140/84 (103),140/84 (103),Correct
+178,Pulse,104,104,Correct
+178,awRR,16,16,Correct
+178,etCO2,43,45,Wrong
+178,SpO2,100,100,Correct
+178,HR,104,104,Correct
+178,Tperi,99.9,99.,Wrong
+179,NBP,140/84 (103),140/84 (103),Correct
+179,Pulse,104,104,Correct
+179,awRR,16,16,Correct
+179,etCO2,45,45,Correct
+179,SpO2,99,99,Correct
+179,HR,104,104,Correct
+179,Tperi,99.9,99.,Wrong
+180,NBP,140/84 (103),140/84 (103),Correct
+180,Pulse,103,103,Correct
+180,awRR,16,16,Correct
+180,etCO2,45,45,Correct
+180,SpO2,99,99,Correct
+180,HR,103,103,Correct
+180,Tperi,99.9,99.,Wrong
+181,NBP,140/84 (103),140/84 (103),Correct
+181,Pulse,103,103,Correct
+181,awRR,16,16,Correct
+181,etCO2,46,46,Correct
+181,SpO2,99,99,Correct
+181,HR,103,103,Correct
+181,Tperi,99.9,99.,Wrong
+182,NBP,140/84 (103),140/84 (103),Correct
+182,Pulse,103,103,Correct
+182,awRR,16,16,Correct
+182,etCO2,46,46,Correct
+182,SpO2,99,99,Correct
+182,HR,103,103,Correct
+182,Tperi,99.9,99.,Wrong
+183,NBP,140/84 (103),140/84 (103),Correct
+183,Pulse,103,103,Correct
+183,awRR,16,16,Correct
+183,etCO2,44,44,Correct
+183,SpO2,99,99,Correct
+183,HR,103,103,Correct
+183,Tperi,99.9,99.,Wrong
+184,NBP,140/84 (103),140/84 (103),Correct
+184,Pulse,103,103,Correct
+184,awRR,16,16,Correct
+184,etCO2,44,44,Correct
+184,SpO2,99,99,Correct
+184,HR,103,103,Correct
+184,Tperi,100.0,100.0,Correct
+185,NBP,140/84 (103),140/84 (103),Correct
+185,Pulse,103,103,Correct
+185,awRR,16,16,Correct
+185,etCO2,44,44,Correct
+185,SpO2,99,99,Correct
+185,HR,103,103,Correct
+185,Tperi,100.0,100.0,Correct
+186,NBP,140/84 (103),140/84 (103),Correct
+186,Pulse,103,103,Correct
+186,awRR,16,16,Correct
+186,etCO2,44,44,Correct
+186,SpO2,99,99,Correct
+186,HR,103,103,Correct
+186,Tperi,100.0,100.0,Correct
+187,NBP,140/84 (103),140/84 (103),Correct
+187,Pulse,103,103,Correct
+187,awRR,16,16,Correct
+187,etCO2,44,44,Correct
+187,SpO2,99,99,Correct
+187,HR,103,103,Correct
+187,Tperi,100.0,100.0,Correct
+188,NBP,140/84 (103),140/84 (103),Correct
+188,Pulse,104,104,Correct
+188,awRR,16,16,Correct
+188,etCO2,44,44,Correct
+188,SpO2,100,100,Correct
+188,HR,104,104,Correct
+188,Tperi,100.0,100.0,Correct
+189,NBP,140/84 (103),140/84 (103),Correct
+189,Pulse,104,104,Correct
+189,awRR,16,16,Correct
+189,etCO2,44,44,Correct
+189,SpO2,100,100,Correct
+189,HR,104,104,Correct
+189,Tperi,100.0,100.0,Correct
+190,NBP,140/84 (103),140/84 (103),Correct
+190,Pulse,105,105,Correct
+190,awRR,16,16,Correct
+190,etCO2,43,43,Correct
+190,SpO2,100,100,Correct
+190,HR,105,105,Correct
+190,Tperi,100.0,100.0,Correct
+191,NBP,140/84 (103),140/84 (103),Correct
+191,Pulse,106,106,Correct
+191,awRR,16,16,Correct
+191,etCO2,43,43,Correct
+191,SpO2,100,100,Correct
+191,HR,106,106,Correct
+191,Tperi,100.0,100.0,Correct
+192,Pulse,106,106,Correct
+192,awRR,16,16,Correct
+192,etCO2,46,46,Correct
+192,SpO2,100,100,Correct
+192,HR,106,106,Correct
+192,Tperi,100.0,100.0,Correct
+193,Pulse,107,107,Correct
+193,awRR,16,16,Correct
+193,etCO2,46,46,Correct
+193,SpO2,100,100,Correct
+193,HR,107,s 107,Wrong
+193,Tperi,100.0,100.0,Correct
+194,NBP,140/83 (102),,Missed
+194,Pulse,107,107,Correct
+194,awRR,16,16,Correct
+194,etCO2,46,46,Correct
+194,SpO2,100,100,Correct
+194,HR,107,3 107,Wrong
+194,Tperi,100.0,100.0,Correct
+195,NBP,140/83 (102),140/83 (102),Correct
+195,Pulse,107,,Missed
+195,awRR,16,16,Correct
+195,etCO2,46,46,Correct
+195,SpO2,100,100,Correct
+195,HR,107,,Missed
+195,Tperi,100.0,100.0,Correct
+196,NBP,140/83 (102),140/83 (102),Correct
+196,Pulse,106,,Missed
+196,awRR,16,16,Correct
+196,etCO2,46,46,Correct
+196,SpO2,100,100,Correct
+196,HR,107,107,Correct
+196,Tperi,100.0,100.1,Wrong
+197,NBP,140/83 (102),140/83 (102),Correct
+197,Pulse,108,108,Correct
+197,awRR,16,816,Wrong
+197,etCO2,47,47,Correct
+197,SpO2,100,100,Correct
+197,HR,108,108,Correct
+197,Tperi,100.1,100.1,Correct
+198,NBP,140/83 (102),140/83 (102),Correct
+198,Pulse,108,108,Correct
+198,awRR,16,816,Wrong
+198,etCO2,47,47,Correct
+198,SpO2,100,100,Correct
+198,HR,108,108,Correct
+198,Tperi,100.1,100.1,Correct
+199,NBP,140/83 (102),140/83 (102),Correct
+199,Pulse,108,108,Correct
+199,awRR,16,816,Wrong
+199,etCO2,47,47,Correct
+199,SpO2,100,100,Correct
+199,HR,108,108,Correct
+199,Tperi,100.1,100.1,Correct
+200,NBP,140/83 (102),140/83 (102),Correct
+200,Pulse,108,108,Correct
+200,awRR,16,816,Wrong
+200,etCO2,44,44,Correct
+200,SpO2,99,199,Wrong
+200,HR,108,108,Correct
+200,Tperi,100.1,100.1,Correct
+201,NBP,140/83 (102),140/83 (102),Correct
+201,Pulse,108,108,Correct
+201,awRR,16,816,Wrong
+201,etCO2,44,44,Correct
+201,SpO2,99,99,Correct
+201,HR,108,s 108,Wrong
+201,Tperi,100.1,100.1,Correct
+202,NBP,140/83 (102),140/83 (102),Correct
+202,Pulse,108,108,Correct
+202,awRR,16,816,Wrong
+202,etCO2,44,44,Correct
+202,SpO2,99,99,Correct
+202,HR,108,108,Correct
+202,Tperi,100.1,100.1,Correct
+203,NBP,140/83 (102),140/83 (102),Correct
+203,Pulse,108,108,Correct
+203,awRR,16,16,Correct
+203,etCO2,46,46,Correct
+203,SpO2,99,99,Correct
+203,HR,108,108,Correct
+203,Tperi,100.1,100.1,Correct
+204,NBP,140/83 (102),140/83 (102),Correct
+204,Pulse,108,108,Correct
+204,awRR,16,16,Correct
+204,etCO2,46,46,Correct
+204,SpO2,99,99,Correct
+204,HR,108,108,Correct
+204,Tperi,100.1,100.1,Correct
+205,NBP,140/83 (102),140/83 (102),Correct
+205,Pulse,108,108,Correct
+205,awRR,16,16,Correct
+205,etCO2,46,46,Correct
+205,SpO2,99,99,Correct
+205,HR,108,108,Correct
+205,Tperi,100.1,100.1,Correct
+206,NBP,140/83 (102),140/83 (102),Correct
+206,Pulse,108,108,Correct
+206,awRR,16,16,Correct
+206,etCO2,43,43,Correct
+206,SpO2,99,99,Correct
+206,HR,108,108,Correct
+206,Tperi,100.1,100.1,Correct
+207,NBP,140/83 (102),140/83 (102),Correct
+207,Pulse,108,108,Correct
+207,awRR,16,16,Correct
+207,etCO2,43,43,Correct
+207,SpO2,100,100,Correct
+207,HR,108,108,Correct
+207,Tperi,100.1,100.1,Correct
+208,NBP,140/83 (102),140/83 (102),Correct
+208,Pulse,108,108,Correct
+208,awRR,16,16,Correct
+208,etCO2,43,43,Correct
+208,SpO2,100,100,Correct
+208,HR,108,108,Correct
+208,Tperi,100.1,100.1,Correct
+209,NBP,140/83 (102),140/83 (102),Correct
+209,Pulse,108,108,Correct
+209,awRR,16,16,Correct
+209,etCO2,43,43,Correct
+209,SpO2,100,100,Correct
+209,HR,108,108,Correct
+209,Tperi,100.1,100.1,Correct
+210,NBP,140/83 (102),140/83 (102),Correct
+210,Pulse,108,108,Correct
+210,awRR,16,16,Correct
+210,etCO2,44,44,Correct
+210,SpO2,100,100,Correct
+210,HR,108,108,Correct
+210,Tperi,100.1,100.1,Correct
+211,NBP,140/83 (102),140/83 (102),Correct
+211,Pulse,108,108,Correct
+211,awRR,16,16,Correct
+211,etCO2,44,44,Correct
+211,SpO2,100,100,Correct
+211,HR,108,108,Correct
+211,Tperi,100.1,100.1,Correct
+212,NBP,140/83 (102),140/83 (102),Correct
+212,Pulse,108,108,Correct
+212,awRR,16,16,Correct
+212,etCO2,44,44,Correct
+212,SpO2,99,99,Correct
+212,HR,108,108,Correct
+212,Tperi,100.1,100.1,Correct
+213,NBP,140/83 (102),140/83 (102),Correct
+213,Pulse,108,108,Correct
+213,awRR,16,16,Correct
+213,etCO2,44,44,Correct
+213,SpO2,99,99,Correct
+213,HR,108,108,Correct
+213,Tperi,100.1,100.1,Correct
+214,NBP,140/83 (102),140/83 (102),Correct
+214,Pulse,109,109,Correct
+214,awRR,16,16,Correct
+214,etCO2,47,47,Correct
+214,SpO2,99,99,Correct
+214,HR,109,109,Correct
+214,Tperi,100.1,100.1,Correct
+215,NBP,140/83 (102),140/83 (102),Correct
+215,Pulse,109,109,Correct
+215,awRR,16,16,Correct
+215,etCO2,47,47,Correct
+215,SpO2,100,100,Correct
+215,HR,109,109,Correct
+215,Tperi,100.1,100.1,Correct
+216,NBP,140/83 (102),140/83 (102),Correct
+216,Pulse,110,110,Correct
+216,awRR,16,16,Correct
+216,etCO2,48,48,Correct
+216,SpO2,100,100,Correct
+216,HR,110,110,Correct
+216,Tperi,100.1,100.1,Correct
+217,NBP,140/83 (102),140/83 (102),Correct
+217,Pulse,110,110,Correct
+217,awRR,16,16,Correct
+217,etCO2,45,45,Correct
+217,SpO2,100,100,Correct
+217,HR,110,110,Correct
+217,Tperi,100.1,10.1,Wrong
+218,NBP,140/83 (102),140/83 (102),Correct
+218,Pulse,110,110,Correct
+218,awRR,16,16,Correct
+218,etCO2,45,45,Correct
+218,SpO2,100,100,Correct
+218,HR,110,110,Correct
+218,Tperi,100.1,10.1,Wrong
+219,NBP,140/83 (102),140/83 (102),Correct
+219,Pulse,110,110,Correct
+219,awRR,16,16,Correct
+219,etCO2,45,45,Correct
+219,SpO2,100,100,Correct
+219,HR,110,110,Correct
+219,Tperi,100.1,10.1,Wrong
+220,NBP,140/83 (102),140/83 (102),Correct
+220,Pulse,110,110,Correct
+220,awRR,16,16,Correct
+220,etCO2,45,45,Correct
+220,SpO2,100,100,Correct
+220,HR,110,110,Correct
+220,Tperi,100.2,100.2,Correct
+221,NBP,140/83 (102),140/83 (102),Correct
+221,Pulse,110,110,Correct
+221,awRR,16,16,Correct
+221,etCO2,45,45,Correct
+221,SpO2,100,100,Correct
+221,HR,110,110,Correct
+221,Tperi,100.2,10.2,Wrong
+222,NBP,140/83 (102),140/83 (102),Correct
+222,Pulse,111,111,Correct
+222,awRR,16,16,Correct
+222,etCO2,45,45,Correct
+222,SpO2,100,100,Correct
+222,HR,111,3% 111,Wrong
+222,Tperi,100.2,10.2,Wrong
+223,NBP,140/83 (102),140/83 (102),Correct
+223,Pulse,111,111,Correct
+223,awRR,16,16,Correct
+223,etCO2,45,45,Correct
+223,SpO2,100,100,Correct
+223,HR,111,3% 111,Wrong
+223,Tperi,100.2,10.2,Wrong
+224,NBP,140/83 (102),140/83 (102),Correct
+224,Pulse,111,,Missed
+224,awRR,16,16,Correct
+224,etCO2,45,45,Correct
+224,SpO2,100,100,Correct
+224,HR,111,,Missed
+224,Tperi,100.2,100.2,Correct
+225,NBP,140/83 (102),140/83 (102),Correct
+225,Pulse,111,,Missed
+225,awRR,16,16,Correct
+225,etCO2,46,46,Correct
+225,SpO2,100,100,Correct
+225,HR,111,,Missed
+225,Tperi,100.2,100.2,Correct
+226,NBP,140/83 (102),140/83 (102),Correct
+226,Pulse,111,,Missed
+226,awRR,16,16,Correct
+226,etCO2,46,46,Correct
+226,SpO2,100,100,Correct
+226,HR,111,,Missed
+226,Tperi,100.2,100.2,Correct
+227,NBP,140/83 (102),140/83 (102),Correct
+227,Pulse,111,,Missed
+227,awRR,16,16,Correct
+227,etCO2,44,44,Correct
+227,SpO2,99,99,Correct
+227,HR,111,,Missed
+227,Tperi,100.2,100.2,Correct
+228,NBP,140/83 (102),140/83 (102),Correct
+228,Pulse,111,,Missed
+228,awRR,16,16,Correct
+228,etCO2,44,44,Correct
+228,SpO2,99,99,Correct
+228,HR,111,,Missed
+228,Tperi,100.2,100.2,Correct
+229,NBP,140/83 (102),140/83 (102),Correct
+229,Pulse,111,,Missed
+229,awRR,16,16,Correct
+229,etCO2,44,44,Correct
+229,SpO2,99,99,Correct
+229,HR,112,,Missed
+229,Tperi,100.2,100.2,Correct
+230,NBP,140/83 (102),140/83 (102),Correct
+230,Pulse,112,112,Correct
+230,awRR,16,16,Correct
+230,etCO2,44,44,Correct
+230,SpO2,99,99,Correct
+230,HR,112,,Missed
+230,Tperi,100.2,100.2,Correct
+231,NBP,140/83 (102),140/83 (102),Correct
+231,Pulse,112,112,Correct
+231,awRR,16,216,Wrong
+231,etCO2,48,148,Wrong
+231,SpO2,99,99,Correct
+231,HR,112,3112,Wrong
+231,Tperi,100.3,100.3,Correct
+232,NBP,140/83 (102),140/83 (102),Correct
+232,Pulse,112,112,Correct
+232,awRR,16,216,Wrong
+232,etCO2,48,148,Wrong
+232,SpO2,99,99,Correct
+232,HR,112,3112,Wrong
+232,Tperi,100.3,100.3,Correct
+233,NBP,140/83 (102),140/83 (102),Correct
+233,Pulse,112,112,Correct
+233,awRR,16,216,Wrong
+233,etCO2,48,148,Wrong
+233,SpO2,99,99,Correct
+233,HR,112,3112,Wrong
+233,Tperi,100.3,100.3,Correct
+234,NBP,140/83 (102),140/83 (102),Correct
+234,Pulse,112,112,Correct
+234,awRR,16,216,Wrong
+234,etCO2,48,148,Wrong
+234,SpO2,99,99,Correct
+234,HR,112,3112,Wrong
+234,Tperi,100.3,100.3,Correct
+235,NBP,140/83 (102),140/83 (102),Correct
+235,Pulse,112,112,Correct
+235,awRR,16,216,Wrong
+235,etCO2,48,148,Wrong
+235,SpO2,99,99,Correct
+235,HR,112,3112,Wrong
+235,Tperi,100.3,100.3,Correct
+236,NBP,140/83 (102),140/83 (102),Correct
+236,Pulse,112,112,Correct
+236,awRR,16,216,Wrong
+236,etCO2,48,148,Wrong
+236,SpO2,100,100,Correct
+236,HR,112,3112,Wrong
+236,Tperi,100.3,100.3,Correct
+237,NBP,140/83 (102),140/83 (102),Correct
+237,Pulse,112,112,Correct
+237,awRR,16,216,Wrong
+237,etCO2,48,148,Wrong
+237,SpO2,100,100,Correct
+237,HR,112,3112,Wrong
+237,Tperi,100.3,100.3,Correct
+238,NBP,140/83 (102),140/83 (102),Correct
+238,Pulse,113,113,Correct
+238,awRR,16,316,Wrong
+238,etCO2,48,148,Wrong
+238,SpO2,100,100,Correct
+238,HR,113,3113,Wrong
+238,Tperi,100.3,100.3,Correct
+239,NBP,140/83 (102),140/83 (102),Correct
+239,Pulse,113,113,Correct
+239,awRR,16,316,Wrong
+239,etCO2,47,47,Correct
+239,SpO2,100,100,Correct
+239,HR,113,3113,Wrong
+239,Tperi,100.3,100.3,Correct
+240,NBP,140/83 (102),140/83 (102),Correct
+240,Pulse,113,113,Correct
+240,awRR,16,316,Wrong
+240,etCO2,47,47,Correct
+240,SpO2,100,100,Correct
+240,HR,113,3113,Wrong
+240,Tperi,100.3,100.3,Correct
+241,NBP,140/83 (102),140/83 (102),Correct
+241,Pulse,113,113,Correct
+241,awRR,16,316,Wrong
+241,etCO2,48,148,Wrong
+241,SpO2,100,100,Correct
+241,HR,114,3114,Wrong
+241,Tperi,100.3,100.3,Correct
+242,NBP,140/83 (102),140/83 (102),Correct
+242,Pulse,114,114,Correct
+242,awRR,16,416,Wrong
+242,etCO2,48,148,Wrong
+242,SpO2,100,100,Correct
+242,HR,114,3114,Wrong
+242,Tperi,100.3,100.3,Correct
+243,NBP,140/83 (102),140/83 (102),Correct
+243,Pulse,114,114,Correct
+243,awRR,16,416,Wrong
+243,etCO2,48,148,Wrong
+243,SpO2,100,100,Correct
+243,HR,114,3114,Wrong
+243,Tperi,100.4,100.4,Correct
+244,NBP,140/83 (102),140/83 (102),Correct
+244,Pulse,114,114,Correct
+244,awRR,16,416,Wrong
+244,etCO2,49,149,Wrong
+244,SpO2,100,100,Correct
+244,HR,114,3114,Wrong
+244,Tperi,100.4,100.4,Correct
+245,NBP,140/83 (102),140/83 (102),Correct
+245,Pulse,114,114,Correct
+245,awRR,16,416,Wrong
+245,etCO2,49,149,Wrong
+245,SpO2,100,100,Correct
+245,HR,114,3114,Wrong
+245,Tperi,100.4,100.4,Correct
+246,NBP,140/83 (102),140/83 (102),Correct
+246,Pulse,114,114,Correct
+246,awRR,16,416,Wrong
+246,etCO2,49,49,Correct
+246,SpO2,100,100,Correct
+246,HR,114,3114,Wrong
+246,Tperi,100.4,100.4,Correct
+247,NBP,140/83 (102),140/83 (102),Correct
+247,Pulse,114,114,Correct
+247,awRR,16,416,Wrong
+247,etCO2,49,49,Correct
+247,SpO2,100,100,Correct
+247,HR,114,3114,Wrong
+247,Tperi,100.4,100.4,Correct
+248,NBP,140/83 (102),140/83 (102),Correct
+248,Pulse,114,114,Correct
+248,awRR,16,416,Wrong
+248,etCO2,49,49,Correct
+248,SpO2,99,99,Correct
+248,HR,114,3114,Wrong
+248,Tperi,100.4,100.4,Correct
+249,NBP,140/83 (102),140/83 (102),Correct
+249,Pulse,114,114,Correct
+249,awRR,16,416,Wrong
+249,etCO2,46,46,Correct
+249,SpO2,99,99,Correct
+249,HR,114,3114,Wrong
+249,Tperi,100.4,100.4,Correct
+250,NBP,140/83 (102),140/83 (102),Correct
+250,Pulse,114,114,Correct
+250,awRR,16,416,Wrong
+250,etCO2,46,46,Correct
+250,SpO2,99,99,Correct
+250,HR,114,3114,Wrong
+250,Tperi,100.4,100.4,Correct
+251,NBP,140/83 (102),140/83 (102),Correct
+251,Pulse,114,114,Correct
+251,awRR,16,416,Wrong
+251,etCO2,46,46,Correct
+251,SpO2,99,99,Correct
+251,HR,114,3114,Wrong
+251,Tperi,100.4,100.4,Correct
+252,NBP,,140/83 (102),False Positive
+252,Pulse,114,114,Correct
+252,awRR,16,416,Wrong
+252,etCO2,47,47,Correct
+252,SpO2,100,100,Correct
+252,HR,114,3114,Wrong
+252,Tperi,100.4,100.4,Correct
+253,Pulse,114,114,Correct
+253,awRR,16,416,Wrong
+253,etCO2,48,48,Correct
+253,SpO2,100,100,Correct
+253,HR,114,3114,Wrong
+253,Tperi,100.4,100.4,Correct
+254,Pulse,115,115,Correct
+254,awRR,16,516,Wrong
+254,etCO2,48,48,Correct
+254,SpO2,100,100,Correct
+254,HR,115,3115,Wrong
+254,Tperi,100.4,100.4,Correct
+255,NBP,141/85 (104),141/85 (104),Correct
+255,Pulse,115,115,Correct
+255,awRR,16,516,Wrong
+255,etCO2,49,49,Correct
+255,SpO2,100,100,Correct
+255,HR,115,3115,Wrong
+255,Tperi,100.5,10.5,Wrong
+256,NBP,141/85 (104),141/85 (104),Correct
+256,Pulse,115,115,Correct
+256,awRR,16,516,Wrong
+256,etCO2,49,49,Correct
+256,SpO2,100,100,Correct
+256,HR,115,3115,Wrong
+256,Tperi,100.5,10.5,Wrong
+257,NBP,141/85 (104),141/85 (104),Correct
+257,Pulse,115,115,Correct
+257,awRR,16,516,Wrong
+257,etCO2,49,49,Correct
+257,SpO2,100,100,Correct
+257,HR,115,3115,Wrong
+257,Tperi,100.5,10.5,Wrong
+258,NBP,141/85 (104),141/85 (104),Correct
+258,Pulse,115,115,Correct
+258,awRR,16,16,Correct
+258,etCO2,49,49,Correct
+258,SpO2,100,100,Correct
+258,HR,115,,Missed
+258,Tperi,100.5,100.5,Correct
+259,NBP,141/85 (104),141/85 (104),Correct
+259,Pulse,115,115,Correct
+259,awRR,16,16,Correct
+259,etCO2,50,50,Correct
+259,SpO2,100,100,Correct
+259,HR,115,,Missed
+259,Tperi,100.5,100.5,Correct
+260,NBP,141/85 (104),141/85 (104),Correct
+260,Pulse,115,115,Correct
+260,awRR,16,16,Correct
+260,etCO2,49,49,Correct
+260,SpO2,100,100,Correct
+260,HR,115,,Missed
+260,Tperi,100.5,100.5,Correct
+261,NBP,141/85 (104),141/85 (104),Correct
+261,Pulse,115,115,Correct
+261,awRR,16,16,Correct
+261,etCO2,49,49,Correct
+261,SpO2,100,100,Correct
+261,HR,115,115,Correct
+261,Tperi,100.5,10.5,Wrong
+262,NBP,141/85 (104),141/85 (104),Correct
+262,Pulse,115,115,Correct
+262,awRR,16,16,Correct
+262,etCO2,49,49,Correct
+262,SpO2,100,100,Correct
+262,HR,115,115,Correct
+262,Tperi,100.5,10.5,Wrong
+263,NBP,141/85 (104),141/85 (104),Correct
+263,Pulse,115,115,Correct
+263,awRR,16,16,Correct
+263,etCO2,48,48,Correct
+263,SpO2,100,100,Correct
+263,HR,115,115,Correct
+263,Tperi,100.5,10.5,Wrong
+264,NBP,141/85 (104),141/85 (104),Correct
+264,Pulse,115,115,Correct
+264,awRR,16,16,Correct
+264,etCO2,48,48,Correct
+264,SpO2,100,100,Correct
+264,HR,115,115,Correct
+264,Tperi,100.5,10.5,Wrong
+265,NBP,141/85 (104),141/85 (104),Correct
+265,Pulse,115,115,Correct
+265,awRR,16,16,Correct
+265,etCO2,48,48,Correct
+265,SpO2,100,100,Correct
+265,HR,115,115,Correct
+265,Tperi,100.5,10.5,Wrong
+266,NBP,141/85 (104),141/85 (104),Correct
+266,Pulse,115,115,Correct
+266,awRR,16,16,Correct
+266,etCO2,48,48,Correct
+266,SpO2,100,100,Correct
+266,HR,115,115,Correct
+266,Tperi,100.5,10.5,Wrong
+267,NBP,141/85 (104),141/85 (104),Correct
+267,Pulse,115,115,Correct
+267,awRR,16,16,Correct
+267,etCO2,48,48,Correct
+267,SpO2,100,100,Correct
+267,HR,115,115,Correct
+267,Tperi,100.6,10.6,Wrong
+268,NBP,141/85 (104),141/85 (104),Correct
+268,Pulse,116,116,Correct
+268,awRR,16,16,Correct
+268,etCO2,48,48,Correct
+268,SpO2,100,100,Correct
+268,HR,116,116,Correct
+268,Tperi,100.6,10.6,Wrong
+269,NBP,141/85 (104),141/85 (104),Correct
+269,Pulse,116,116,Correct
+269,awRR,16,16,Correct
+269,etCO2,50,50,Correct
+269,SpO2,100,100,Correct
+269,HR,116,116,Correct
+269,Tperi,100.6,10.6,Wrong
+270,NBP,141/85 (104),141/85 (104),Correct
+270,Pulse,116,116,Correct
+270,awRR,16,16,Correct
+270,etCO2,50,50,Correct
+270,SpO2,100,100,Correct
+270,HR,116,116,Correct
+270,Tperi,100.6,10.6,Wrong
+271,NBP,141/85 (104),141/85 (104),Correct
+271,Pulse,116,116,Correct
+271,awRR,16,16,Correct
+271,etCO2,50,50,Correct
+271,SpO2,100,100,Correct
+271,HR,116,116,Correct
+271,Tperi,100.6,10.6,Wrong
+272,NBP,141/85 (104),141/85 (104),Correct
+272,Pulse,116,116,Correct
+272,awRR,16,16,Correct
+272,etCO2,50,50,Correct
+272,SpO2,100,100,Correct
+272,HR,116,116,Correct
+272,Tperi,100.6,10.6,Wrong
+273,NBP,141/85 (104),141/85 (104),Correct
+273,Pulse,116,116,Correct
+273,awRR,16,16,Correct
+273,etCO2,50,50,Correct
+273,SpO2,100,100,Correct
+273,HR,116,116,Correct
+273,Tperi,100.6,10.6,Wrong
+274,NBP,141/85 (104),141/85 (104),Correct
+274,Pulse,117,117,Correct
+274,awRR,16,16,Correct
+274,etCO2,50,50,Correct
+274,SpO2,100,100,Correct
+274,HR,117,3117,Wrong
+274,Tperi,100.6,10.6,Wrong
+275,NBP,141/85 (104),141/85 (104),Correct
+275,Pulse,117,117,Correct
+275,awRR,16,16,Correct
+275,etCO2,50,50,Correct
+275,SpO2,100,100,Correct
+275,HR,117,3117,Wrong
+275,Tperi,100.6,10.6,Wrong
+276,NBP,141/85 (104),141/85 (104),Correct
+276,Pulse,117,117,Correct
+276,awRR,16,16,Correct
+276,etCO2,50,50,Correct
+276,SpO2,100,100,Correct
+276,HR,117,3117,Wrong
+276,Tperi,100.6,10.6,Wrong
+277,NBP,141/85 (104),141/85 (104),Correct
+277,Pulse,118,118,Correct
+277,awRR,16,16,Correct
+277,etCO2,49,49,Correct
+277,SpO2,100,100,Correct
+277,HR,118,118,Correct
+277,Tperi,100.6,10.6,Wrong
+278,NBP,141/85 (104),141/85 (104),Correct
+278,Pulse,118,118,Correct
+278,awRR,16,16,Correct
+278,etCO2,49,49,Correct
+278,SpO2,100,100,Correct
+278,HR,118,118,Correct
+278,Tperi,100.6,10.6,Wrong
+279,NBP,141/85 (104),141/85 (104),Correct
+279,Pulse,119,119,Correct
+279,awRR,16,16,Correct
+279,etCO2,49,49,Correct
+279,SpO2,100,100,Correct
+279,HR,119,119,Correct
+279,Tperi,100.6,10.6,Wrong
+280,NBP,141/85 (104),141/85 (104),Correct
+280,Pulse,119,119,Correct
+280,awRR,16,16,Correct
+280,etCO2,47,47,Correct
+280,SpO2,99,99,Correct
+280,HR,119,119,Correct
+280,Tperi,100.7,9100.7,Wrong
+281,NBP,141/85 (104),141/85 (104),Correct
+281,Pulse,119,119,Correct
+281,awRR,16,16,Correct
+281,etCO2,47,47,Correct
+281,SpO2,99,99,Correct
+281,HR,120,120,Correct
+281,Tperi,100.7,9100.7,Wrong
+282,NBP,141/85 (104),141/85 (104),Correct
+282,Pulse,119,119,Correct
+282,awRR,16,16,Correct
+282,etCO2,47,47,Correct
+282,SpO2,99,99,Correct
+282,HR,120,120,Correct
+282,Tperi,100.7,9100.7,Wrong
+283,NBP,141/85 (104),141/85 (104),Correct
+283,Pulse,119,119,Correct
+283,awRR,16,16,Correct
+283,etCO2,48,48,Correct
+283,SpO2,99,99,Correct
+283,HR,120,120,Correct
+283,Tperi,100.7,9100.7,Wrong
+284,NBP,141/85 (104),141/85 (104),Correct
+284,Pulse,120,120,Correct
+284,awRR,16,16,Correct
+284,etCO2,48,48,Correct
+284,SpO2,99,99,Correct
+284,HR,120,120,Correct
+284,Tperi,100.7,9100.7,Wrong
+285,NBP,141/85 (104),141/85 (104),Correct
+285,Pulse,120,120,Correct
+285,awRR,16,16,Correct
+285,etCO2,48,48,Correct
+285,SpO2,99,99,Correct
+285,HR,120,120,Correct
+285,Tperi,100.7,9100.7,Wrong
+286,NBP,141/85 (104),141/85 (104),Correct
+286,Pulse,120,120,Correct
+286,awRR,16,16,Correct
+286,etCO2,48,48,Correct
+286,SpO2,99,99,Correct
+286,HR,120,120,Correct
+286,Tperi,100.7,9100.7,Wrong
+287,NBP,141/85 (104),141/85 (104),Correct
+287,Pulse,119,119,Correct
+287,awRR,16,16,Correct
+287,etCO2,49,49,Correct
+287,SpO2,99,99,Correct
+287,HR,119,119,Correct
+287,Tperi,100.7,9100.7,Wrong
+288,NBP,141/85 (104),141/85 (104),Correct
+288,Pulse,119,119,Correct
+288,awRR,16,16,Correct
+288,etCO2,48,48,Correct
+288,SpO2,100,100,Correct
+288,HR,119,119,Correct
+288,Tperi,100.7,910.7,Wrong
+289,NBP,141/85 (104),141/85 (104),Correct
+289,Pulse,119,119,Correct
+289,awRR,16,16,Correct
+289,etCO2,48,48,Correct
+289,SpO2,100,100,Correct
+289,HR,119,119,Correct
+289,Tperi,100.7,9100.7,Wrong
+290,NBP,141/85 (104),141/85 (104),Correct
+290,Pulse,119,119,Correct
+290,awRR,16,16,Correct
+290,etCO2,48,48,Correct
+290,SpO2,100,100,Correct
+290,HR,119,119,Correct
+290,Tperi,100.7,9100.7,Wrong
+291,NBP,141/85 (104),141/85 (104),Correct
+291,Pulse,119,119,Correct
+291,awRR,16,16,Correct
+291,etCO2,49,49,Correct
+291,SpO2,100,100,Correct
+291,HR,119,119,Correct
+291,Tperi,100.7,910.7,Wrong
+292,NBP,141/85 (104),141/85 (104),Correct
+292,Pulse,119,119,Correct
+292,awRR,16,16,Correct
+292,etCO2,49,49,Correct
+292,SpO2,100,100,Correct
+292,HR,119,119,Correct
+292,Tperi,100.8,100.8,Correct
+293,NBP,141/85 (104),141/85 (104),Correct
+293,Pulse,120,120,Correct
+293,awRR,16,16,Correct
+293,etCO2,49,49,Correct
+293,SpO2,100,100,Correct
+293,HR,120,120,Correct
+293,Tperi,100.8,100.8,Correct
+294,NBP,141/85 (104),141/85 (104),Correct
+294,Pulse,121,121,Correct
+294,awRR,16,16,Correct
+294,etCO2,48,48,Correct
+294,SpO2,100,100,Correct
+294,HR,121,121,Correct
+294,Tperi,100.8,100.8,Correct
+295,NBP,141/85 (104),141/85 (104),Correct
+295,Pulse,121,121,Correct
+295,awRR,16,16,Correct
+295,etCO2,48,48,Correct
+295,SpO2,100,100,Correct
+295,HR,121,121,Correct
+295,Tperi,100.8,100.8,Correct
+296,NBP,141/85 (104),141/85 (104),Correct
+296,Pulse,122,122,Correct
+296,awRR,16,16,Correct
+296,etCO2,48,48,Correct
+296,SpO2,100,100,Correct
+296,HR,122,122,Correct
+296,Tperi,100.8,100.8,Correct
+297,NBP,141/85 (104),141/85 (104),Correct
+297,Pulse,122,122,Correct
+297,awRR,16,16,Correct
+297,etCO2,48,48,Correct
+297,SpO2,100,100,Correct
+297,HR,122,122,Correct
+297,Tperi,100.8,100.8,Correct
+298,NBP,141/85 (104),141/85 (104),Correct
+298,Pulse,122,122,Correct
+298,awRR,16,16,Correct
+298,etCO2,50,50,Correct
+298,SpO2,100,100,Correct
+298,HR,122,122,Correct
+298,Tperi,100.8,100.8,Correct
+299,NBP,141/85 (104),141/85 (104),Correct
+299,Pulse,122,122,Correct
+299,awRR,16,16,Correct
+299,etCO2,50,50,Correct
+299,SpO2,100,100,Correct
+299,HR,122,122,Correct
+299,Tperi,100.8,100.8,Correct
+300,NBP,141/85 (104),141/85 (104),Correct
+300,Pulse,123,123,Correct
+300,awRR,16,16,Correct
+300,etCO2,50,50,Correct
+300,SpO2,99,99,Correct
+300,HR,123,123,Correct
+300,Tperi,100.8,100.8,Correct
+301,NBP,141/85 (104),141/85 (104),Correct
+301,Pulse,123,123,Correct
+301,awRR,16,16,Correct
+301,etCO2,50,50,Correct
+301,SpO2,99,99,Correct
+301,HR,123,123,Correct
+301,Tperi,100.8,100.8,Correct
+302,NBP,141/85 (104),141/85 (104),Correct
+302,Pulse,123,123,Correct
+302,awRR,16,16,Correct
+302,etCO2,48,48,Correct
+302,SpO2,99,99,Correct
+302,HR,123,123,Correct
+302,Tperi,100.8,100.8,Correct
+303,NBP,141/85 (104),141/85 (104),Correct
+303,Pulse,124,124,Correct
+303,awRR,16,116,Wrong
+303,etCO2,48,48,Correct
+303,SpO2,99,99,Correct
+303,HR,124,124,Correct
+303,Tperi,100.8,100.8,Correct
+304,NBP,141/85 (104),141/85 (104),Correct
+304,Pulse,124,124,Correct
+304,awRR,16,116,Wrong
+304,etCO2,52,52,Correct
+304,SpO2,99,99,Correct
+304,HR,124,124,Correct
+304,Tperi,100.9,10.9,Wrong
+305,NBP,141/85 (104),141/85 (104),Correct
+305,Pulse,124,124,Correct
+305,awRR,16,116,Wrong
+305,etCO2,52,52,Correct
+305,SpO2,99,99,Correct
+305,HR,124,124,Correct
+305,Tperi,100.9,10.9,Wrong
+306,NBP,141/85 (104),141/85 (104),Correct
+306,Pulse,124,124,Correct
+306,awRR,16,116,Wrong
+306,etCO2,52,52,Correct
+306,SpO2,99,A99,Wrong
+306,HR,124,124,Correct
+306,Tperi,100.9,10.9,Wrong
+307,NBP,141/85 (104),141/85 (104),Correct
+307,Pulse,124,,Missed
+307,awRR,16,16,Correct
+307,etCO2,52,,Missed
+307,SpO2,100,,Missed
+307,HR,124,,Missed
+307,Tperi,100.9,100.9,Correct
+308,NBP,141/85 (104),141/85 (104),Correct
+308,Pulse,124,,Missed
+308,awRR,16,16,Correct
+308,etCO2,50,,Missed
+308,SpO2,100,,Missed
+308,HR,124,,Missed
+308,Tperi,100.9,100.9,Correct
+309,NBP,141/85 (104),141/85 (104),Correct
+309,Pulse,124,,Missed
+309,awRR,16,16,Correct
+309,etCO2,50,,Missed
+309,SpO2,100,,Missed
+309,HR,124,,Missed
+309,Tperi,100.9,100.9,Correct
+310,NBP,141/85 (104),141/85 (104),Correct
+310,Pulse,124,,Missed
+310,awRR,16,16,Correct
+310,etCO2,50,,Missed
+310,SpO2,100,,Missed
+310,HR,124,,Missed
+310,Tperi,100.9,100.9,Correct
+311,NBP,141/85 (104),141/85 (104),Correct
+311,Pulse,124,,Missed
+311,awRR,16,16,Correct
+311,etCO2,50,,Missed
+311,SpO2,100,,Missed
+311,HR,124,,Missed
+311,Tperi,100.9,100.9,Correct
+312,NBP,,141/85 (104),False Positive
+312,Pulse,124,,Missed
+312,awRR,16,16,Correct
+312,etCO2,49,,Missed
+312,SpO2,99,,Missed
+312,HR,124,,Missed
+312,Tperi,100.9,100.9,Correct
+313,Pulse,124,,Missed
+313,awRR,16,16,Correct
+313,etCO2,49,,Missed
+313,SpO2,99,,Missed
+313,HR,124,,Missed
+313,Tperi,100.9,100.9,Correct
+314,NBP,142/87 (105),,Missed
+314,Pulse,124,,Missed
+314,awRR,16,16,Correct
+314,etCO2,49,,Missed
+314,SpO2,99,99,Correct
+314,HR,124,,Missed
+314,Tperi,100.9,100.9,Correct
+315,NBP,142/87 (105),142/87 (105),Correct
+315,Pulse,124,,Missed
+315,awRR,16,16,Correct
+315,etCO2,49,,Missed
+315,SpO2,99,99,Correct
+315,HR,124,,Missed
+315,Tperi,100.9,100.9,Correct
+316,NBP,142/87 (105),142/87 (105),Correct
+316,Pulse,125,125,Correct
+316,awRR,16,16,Correct
+316,etCO2,53,53,Correct
+316,SpO2,100,100,Correct
+316,HR,125,,Missed
+316,Tperi,101.0,101.0,Correct
+317,NBP,142/87 (105),142/87 (105),Correct
+317,Pulse,125,125,Correct
+317,awRR,16,16,Correct
+317,etCO2,53,53,Correct
+317,SpO2,100,100,Correct
+317,HR,125,,Missed
+317,Tperi,101.0,101.0,Correct
+318,NBP,142/87 (105),142/87 (105),Correct
+318,Pulse,125,125,Correct
+318,awRR,16,16,Correct
+318,etCO2,51,51,Correct
+318,SpO2,100,100,Correct
+318,HR,126,,Missed
+318,Tperi,101.0,101.0,Correct
+319,NBP,142/87 (105),142/87 (105),Correct
+319,Pulse,126,126,Correct
+319,awRR,16,16,Correct
+319,etCO2,51,51,Correct
+319,SpO2,100,100,Correct
+319,HR,126,,Missed
+319,Tperi,101.0,101.0,Correct
+320,NBP,142/87 (105),142/87 (105),Correct
+320,Pulse,126,126,Correct
+320,awRR,16,16,Correct
+320,etCO2,51,51,Correct
+320,SpO2,100,100,Correct
+320,HR,126,,Missed
+320,Tperi,101.0,101.0,Correct
+321,NBP,142/87 (105),142/87 (105),Correct
+321,Pulse,126,,Missed
+321,awRR,16,16,Correct
+321,etCO2,51,,Missed
+321,SpO2,100,100,Correct
+321,HR,126,,Missed
+321,Tperi,101.0,101.0,Correct
+322,NBP,142/87 (105),142/87 (105),Correct
+322,Pulse,126,126,Correct
+322,awRR,16,16,Correct
+322,etCO2,52,52,Correct
+322,SpO2,100,7100,Wrong
+322,HR,126,126,Correct
+322,Tperi,101.0,101.0,Correct
+323,NBP,142/87 (105),142/87 (105),Correct
+323,Pulse,127,127,Correct
+323,awRR,16,16,Correct
+323,etCO2,51,51,Correct
+323,SpO2,100,7100,Wrong
+323,HR,127,127,Correct
+323,Tperi,101.0,101.0,Correct
+324,NBP,142/87 (105),142/87 (105),Correct
+324,Pulse,127,127,Correct
+324,awRR,16,16,Correct
+324,etCO2,51,51,Correct
+324,SpO2,100,7100,Wrong
+324,HR,127,127,Correct
+324,Tperi,101.0,101.0,Correct
+325,NBP,142/87 (105),142/87 (105),Correct
+325,Pulse,126,126,Correct
+325,awRR,16,16,Correct
+325,etCO2,51,51,Correct
+325,SpO2,100,7100,Wrong
+325,HR,127,127,Correct
+325,Tperi,101.0,101.0,Correct
+326,NBP,142/87 (105),142/87 (105),Correct
+326,Pulse,126,126,Correct
+326,awRR,16,16,Correct
+326,etCO2,52,52,Correct
+326,SpO2,100,7100,Wrong
+326,HR,126,126,Correct
+326,Tperi,101.0,101.0,Correct
+327,NBP,142/87 (105),142/87 (105),Correct
+327,Pulse,126,126,Correct
+327,awRR,16,16,Correct
+327,etCO2,52,52,Correct
+327,SpO2,100,7100,Wrong
+327,HR,126,126,Correct
+327,Tperi,101.0,101.0,Correct
+328,NBP,142/87 (105),142/87 (105),Correct
+328,Pulse,126,126,Correct
+328,awRR,16,16,Correct
+328,etCO2,52,52,Correct
+328,SpO2,99,T 99,Wrong
+328,HR,126,126,Correct
+328,Tperi,101.0,101.0,Correct
+329,NBP,142/87 (105),142/87 (105),Correct
+329,Pulse,125,125,Correct
+329,awRR,16,16,Correct
+329,etCO2,53,53,Correct
+329,SpO2,99,99,Correct
+329,HR,125,125,Correct
+330,NBP,142/87 (105),142/87 (105),Correct
+330,Pulse,125,125,Correct
+330,awRR,16,16,Correct
+330,etCO2,53,53,Correct
+330,SpO2,99,99,Correct
+330,HR,125,I*%125,Wrong
+331,NBP,142/87 (105),142/87 (105),Correct
+331,Pulse,124,1 24,Wrong
+331,awRR,16,16,Correct
+331,etCO2,53,53,Correct
+331,SpO2,99,99,Correct
+331,HR,124,I*%124,Wrong
+331,Tperi,101.0,101.0,Correct
+332,NBP,142/87 (105),142/87 (105),Correct
+332,Pulse,124,1 24,Wrong
+332,awRR,16,16,Correct
+332,etCO2,53,53,Correct
+332,SpO2,99,99,Correct
+332,HR,124,I*%124,Wrong
+333,NBP,142/87 (105),142/87 (105),Correct
+333,Pulse,124,1 24,Wrong
+333,awRR,16,16,Correct
+333,etCO2,52,52,Correct
+333,SpO2,99,99,Correct
+333,HR,124,I*%124,Wrong
+333,Tperi,101.0,101.0,Correct
+334,NBP,142/87 (105),142/87 (105),Correct
+334,Pulse,124,1 24,Wrong
+334,awRR,16,16,Correct
+334,etCO2,52,52,Correct
+334,SpO2,99,99,Correct
+334,HR,124,I*%124,Wrong
+334,Tperi,101.0,101.0,Correct
+335,NBP,142/87 (105),142/87 (105),Correct
+335,Pulse,124,1 24,Wrong
+335,awRR,16,16,Correct
+335,etCO2,52,52,Correct
+335,SpO2,99,99,Correct
+335,HR,124,I*%124,Wrong
+336,NBP,142/87 (105),142/87 (105),Correct
+336,Pulse,124,124,Correct
+336,awRR,16,16,Correct
+336,etCO2,53,53,Correct
+336,SpO2,100,A100,Wrong
+336,HR,124,I*%124,Wrong
+336,Tperi,101.0,101.0,Correct
+337,NBP,142/87 (105),142/87 (105),Correct
+337,Pulse,125,125,Correct
+337,awRR,16,16,Correct
+337,etCO2,52,52,Correct
+337,SpO2,100,A100,Wrong
+337,HR,125,125,Correct
+337,Tperi,101.0,101.0,Correct
+338,NBP,142/87 (105),142/87 (105),Correct
+338,Pulse,125,125,Correct
+338,awRR,16,16,Correct
+338,etCO2,52,52,Correct
+338,SpO2,100,A100,Wrong
+338,HR,125,125,Correct
+339,NBP,142/87 (105),142/87 (105),Correct
+339,Pulse,126,126,Correct
+339,awRR,16,16,Correct
+339,etCO2,52,52,Correct
+339,SpO2,100,A100,Wrong
+339,HR,126,126,Correct
+339,Tperi,101.0,101.0,Correct
+340,NBP,142/87 (105),142/87 (105),Correct
+340,Pulse,126,126,Correct
+340,awRR,16,16,Correct
+340,etCO2,53,53,Correct
+340,SpO2,100,A100,Wrong
+340,HR,126,126,Correct
+340,Tperi,101.1,101.1,Correct
+341,NBP,142/87 (105),142/87 (105),Correct
+341,Pulse,126,126,Correct
+341,awRR,16,16,Correct
+341,etCO2,53,53,Correct
+341,SpO2,100,A100,Wrong
+341,HR,126,126,Correct
+342,NBP,142/87 (105),142/87 (105),Correct
+342,Pulse,126,126,Correct
+342,awRR,16,16,Correct
+342,etCO2,53,53,Correct
+342,SpO2,100,A100,Wrong
+342,HR,127,127,Correct
+342,Tperi,101.1,101.1,Correct
+343,NBP,142/87 (105),142/87 (105),Correct
+343,Pulse,126,126,Correct
+343,awRR,16,16,Correct
+343,etCO2,53,53,Correct
+343,SpO2,100,A100,Wrong
+343,HR,126,126,Correct
+343,Tperi,101.1,101.1,Correct
+344,NBP,142/87 (105),142/87 (105),Correct
+344,Pulse,126,126,Correct
+344,awRR,16,16,Correct
+344,etCO2,53,53,Correct
+344,SpO2,100,100,Correct
+344,HR,126,126,Correct
+344,Tperi,101.1,101.1,Correct
+345,NBP,142/87 (105),142/87 (105),Correct
+345,Pulse,125,125,Correct
+345,awRR,16,16,Correct
+345,etCO2,53,53,Correct
+345,SpO2,100,7100,Wrong
+345,HR,125,125,Correct
+346,NBP,142/87 (105),142/87 (105),Correct
+346,Pulse,125,125,Correct
+346,awRR,16,16,Correct
+346,etCO2,52,53,Wrong
+346,SpO2,100,7100,Wrong
+346,HR,125,125,Correct
+346,Tperi,101.1,101.1,Correct
+347,NBP,142/87 (105),142/87 (105),Correct
+347,Pulse,125,125,Correct
+347,awRR,16,16,Correct
+347,etCO2,52,52,Correct
+347,SpO2,100,7100,Wrong
+347,HR,125,125,Correct
+348,NBP,142/87 (105),142/87 (105),Correct
+348,Pulse,124,124,Correct
+348,awRR,16,16,Correct
+348,etCO2,52,52,Correct
+348,SpO2,99,799,Wrong
+348,HR,124,124,Correct
+348,Tperi,101.1,101.1,Correct
+349,NBP,142/87 (105),142/87 (105),Correct
+349,Pulse,124,124,Correct
+349,awRR,16,16,Correct
+349,etCO2,52,52,Correct
+349,SpO2,99,799,Wrong
+349,HR,124,124,Correct
+349,Tperi,101.1,101.1,Correct
+350,NBP,142/87 (105),142/87 (105),Correct
+350,Pulse,124,124,Correct
+350,awRR,16,16,Correct
+350,etCO2,52,52,Correct
+350,SpO2,99,799,Wrong
+350,HR,124,124,Correct
+351,NBP,142/87 (105),142/87 (105),Correct
+351,Pulse,123,1 23,Wrong
+351,awRR,16,16,Correct
+351,etCO2,53,53,Correct
+351,SpO2,99,99,Correct
+351,HR,123,123,Correct
+351,Tperi,101.1,101.1,Correct
+352,NBP,142/87 (105),142/87 (105),Correct
+352,Pulse,123,1 23,Wrong
+352,awRR,16,16,Correct
+352,etCO2,53,53,Correct
+352,SpO2,100,100,Correct
+352,HR,123,123,Correct
+352,Tperi,101.2,101.2,Correct
+353,NBP,142/87 (105),142/87 (105),Correct
+353,Pulse,123,1 23,Wrong
+353,awRR,16,16,Correct
+353,etCO2,53,53,Correct
+353,SpO2,100,100,Correct
+353,HR,123,123,Correct
+354,NBP,142/87 (105),142/87 (105),Correct
+354,Pulse,123,1 23,Wrong
+354,awRR,16,16,Correct
+354,etCO2,55,55,Correct
+354,SpO2,100,100,Correct
+354,HR,123,123,Correct
+354,Tperi,101.2,101.2,Correct
+355,NBP,142/87 (105),142/87 (105),Correct
+355,Pulse,123,1 23,Wrong
+355,awRR,16,16,Correct
+355,etCO2,55,55,Correct
+355,SpO2,100,100,Correct
+355,HR,123,123,Correct
+355,Tperi,101.2,101.2,Correct
+356,NBP,142/87 (105),142/87 (105),Correct
+356,Pulse,123,1 23,Wrong
+356,awRR,16,16,Correct
+356,etCO2,55,55,Correct
+356,SpO2,100,100,Correct
+356,HR,123,123,Correct
+356,Tperi,101.2,101.2,Correct
+357,NBP,142/87 (105),142/87 (105),Correct
+357,Pulse,123,123,Correct
+357,awRR,16,16,Correct
+357,etCO2,55,55,Correct
+357,SpO2,100,100,Correct
+357,HR,123,123,Correct
+357,Tperi,101.2,101.2,Correct
+358,NBP,142/87 (105),142/87 (105),Correct
+358,Pulse,123,123,Correct
+358,awRR,16,16,Correct
+358,etCO2,54,54,Correct
+358,SpO2,100,100,Correct
+358,HR,123,123,Correct
+358,Tperi,101.2,101.2,Correct
+359,NBP,142/87 (105),142/87 (105),Correct
+359,Pulse,123,123,Correct
+359,awRR,16,16,Correct
+359,etCO2,54,54,Correct
+359,SpO2,100,I100,Wrong
+359,HR,123,123,Correct
+360,NBP,142/87 (105),142/87 (105),Correct
+360,Pulse,123,123,Correct
+360,awRR,16,16,Correct
+360,etCO2,54,54,Correct
+360,SpO2,100,100,Correct
+360,HR,123,123,Correct
+360,Tperi,101.2,101.2,Correct
+361,NBP,142/87 (105),142/87 (105),Correct
+361,Pulse,123,123,Correct
+361,awRR,16,16,Correct
+361,etCO2,54,54,Correct
+361,SpO2,100,100,Correct
+361,HR,123,123,Correct
+361,Tperi,101.2,101.2,Correct
+362,NBP,142/87 (105),142/87 (105),Correct
+362,Pulse,123,123,Correct
+362,awRR,16,16,Correct
+362,etCO2,54,54,Correct
+362,SpO2,100,100,Correct
+362,HR,123,123,Correct
+363,NBP,142/87 (105),142/87 (105),Correct
+363,Pulse,123,123,Correct
+363,awRR,16,16,Correct
+363,etCO2,54,54,Correct
+363,SpO2,100,100,Correct
+363,HR,123,123,Correct
+363,Tperi,101.2,101.2,Correct
+364,NBP,142/87 (105),142/87 (105),Correct
+364,Pulse,123,123,Correct
+364,awRR,16,16,Correct
+364,etCO2,54,54,Correct
+364,SpO2,100,100,Correct
+364,HR,123,123,Correct
+364,Tperi,101.3,101.3,Correct
+365,NBP,142/87 (105),142/87 (105),Correct
+365,Pulse,123,123,Correct
+365,awRR,16,16,Correct
+365,etCO2,53,53,Correct
+365,SpO2,100,100,Correct
+365,HR,123,123,Correct
+366,NBP,142/87 (105),142/87 (105),Correct
+366,Pulse,123,123,Correct
+366,awRR,16,16,Correct
+366,etCO2,53,53,Correct
+366,SpO2,100,100,Correct
+366,HR,123,123,Correct
+366,Tperi,101.3,101.3,Correct
+367,NBP,142/87 (105),142/87 (105),Correct
+367,Pulse,123,123,Correct
+367,awRR,16,16,Correct
+367,etCO2,53,53,Correct
+367,SpO2,100,100,Correct
+367,HR,123,123,Correct
+367,Tperi,101.3,101.3,Correct
+368,NBP,142/87 (105),142/87 (105),Correct
+368,Pulse,122,122,Correct
+368,awRR,16,16,Correct
+368,etCO2,54,54,Correct
+368,SpO2,100,100,Correct
+368,HR,122,122,Correct
+368,Tperi,101.3,101.3,Correct
+369,NBP,142/87 (105),142/87 (105),Correct
+369,Pulse,122,122,Correct
+369,awRR,16,16,Correct
+369,etCO2,54,54,Correct
+369,SpO2,100,100,Correct
+369,HR,122,122,Correct
+370,NBP,142/87 (105),142/87 (105),Correct
+370,Pulse,122,122,Correct
+370,awRR,16,16,Correct
+370,etCO2,54,54,Correct
+370,SpO2,100,100,Correct
+370,HR,122,122,Correct
+370,Tperi,101.3,101.3,Correct
+371,NBP,142/87 (105),142/87 (105),Correct
+371,Pulse,122,122,Correct
+371,awRR,16,16,Correct
+371,etCO2,53,53,Correct
+371,SpO2,100,100,Correct
+371,HR,122,122,Correct
+371,Tperi,101.3,101.3,Correct
+372,NBP,,142/87 (105),False Positive
+372,Pulse,122,122,Correct
+372,awRR,16,16,Correct
+372,etCO2,53,53,Correct
+372,SpO2,100,100,Correct
+372,HR,122,122,Correct
+372,Tperi,101.3,101.3,Correct
+373,Pulse,122,122,Correct
+373,awRR,16,16,Correct
+373,etCO2,53,53,Correct
+373,SpO2,100,100,Correct
+373,HR,122,122,Correct
+373,Tperi,101.3,101.3,Correct
+374,NBP,140/84 (103),,Missed
+374,Pulse,122,122,Correct
+374,awRR,16,16,Correct
+374,etCO2,53,53,Correct
+374,SpO2,100,100,Correct
+374,HR,122,122,Correct
+375,NBP,140/84 (103),140/84 (103),Correct
+375,Pulse,122,122,Correct
+375,awRR,16,16,Correct
+375,etCO2,53,53,Correct
+375,SpO2,100,1100,Wrong
+375,HR,122,122,Correct
+375,Tperi,101.3,101.3,Correct
+376,NBP,140/84 (103),140/84 (103),Correct
+376,Pulse,122,122,Correct
+376,awRR,16,16,Correct
+376,etCO2,53,53,Correct
+376,SpO2,100,1100,Wrong
+376,HR,122,122,Correct
+376,Tperi,101.4,101.4,Correct
+377,NBP,140/84 (103),140/84 (103),Correct
+377,Pulse,122,122,Correct
+377,awRR,16,16,Correct
+377,etCO2,53,53,Correct
+377,SpO2,100,1100,Wrong
+377,HR,122,122,Correct
+378,NBP,140/84 (103),140/84 (103),Correct
+378,Pulse,122,122,Correct
+378,awRR,16,16,Correct
+378,etCO2,54,54,Correct
+378,SpO2,100,100,Correct
+378,HR,122,122,Correct
+378,Tperi,101.4,101.4,Correct
+379,NBP,140/84 (103),140/84 (103),Correct
+379,Pulse,122,122,Correct
+379,awRR,16,16,Correct
+379,etCO2,56,56,Correct
+379,SpO2,100,100,Correct
+379,HR,122,122,Correct
+379,Tperi,101.4,101.4,Correct
+380,NBP,140/84 (103),140/84 (103),Correct
+380,Pulse,122,122,Correct
+380,awRR,16,16,Correct
+380,etCO2,56,56,Correct
+380,SpO2,99,199,Wrong
+380,HR,122,122,Correct
+380,Tperi,101.4,101.4,Correct
+381,NBP,140/84 (103),140/84 (103),Correct
+381,Pulse,122,122,Correct
+381,awRR,16,16,Correct
+381,etCO2,54,54,Correct
+381,SpO2,99,199,Wrong
+381,HR,122,122,Correct
+382,NBP,140/84 (103),140/84 (103),Correct
+382,Pulse,122,122,Correct
+382,awRR,16,16,Correct
+382,etCO2,54,54,Correct
+382,SpO2,99,99,Correct
+382,HR,122,122,Correct
+382,Tperi,101.4,101.4,Correct
+383,NBP,140/84 (103),140/84 (103),Correct
+383,Pulse,122,122,Correct
+383,awRR,16,16,Correct
+383,etCO2,54,54,Correct
+383,SpO2,99,99,Correct
+383,HR,122,122,Correct
+384,NBP,140/84 (103),140/84 (103),Correct
+384,Pulse,122,122,Correct
+384,awRR,16,16,Correct
+384,etCO2,54,54,Correct
+384,SpO2,99,99,Correct
+384,HR,122,122,Correct
+384,Tperi,101.4,101.4,Correct
+385,NBP,140/84 (103),140/84 (103),Correct
+385,Pulse,122,122,Correct
+385,awRR,16,16,Correct
+385,etCO2,54,54,Correct
+385,SpO2,99,99,Correct
+385,HR,122,122,Correct
+385,Tperi,101.4,101.4,Correct
+386,NBP,140/84 (103),140/84 (103),Correct
+386,Pulse,122,1 22,Wrong
+386,awRR,16,16,Correct
+386,etCO2,55,55,Correct
+386,SpO2,99,99,Correct
+386,HR,122,122,Correct
+387,NBP,140/84 (103),140/84 (103),Correct
+387,Pulse,122,1 22,Wrong
+387,awRR,16,16,Correct
+387,etCO2,55,55,Correct
+387,SpO2,99,99,Correct
+387,HR,122,122,Correct
+387,Tperi,101.4,101.4,Correct
+388,NBP,140/84 (103),140/84 (103),Correct
+388,Pulse,123,1 23,Wrong
+388,awRR,16,16,Correct
+388,etCO2,55,55,Correct
+388,SpO2,100,100,Correct
+388,HR,123,123,Correct
+388,Tperi,101.5,101.5,Correct
+389,NBP,140/84 (103),140/84 (103),Correct
+389,Pulse,123,1 23,Wrong
+389,awRR,16,16,Correct
+389,etCO2,53,53,Correct
+389,SpO2,100,100,Correct
+389,HR,123,123,Correct
+390,NBP,140/84 (103),140/84 (103),Correct
+390,Pulse,124,124,Correct
+390,awRR,16,16,Correct
+390,etCO2,53,53,Correct
+390,SpO2,100,100,Correct
+390,HR,124,I*% 124,Wrong
+390,Tperi,101.5,101.5,Correct
+391,NBP,140/84 (103),140/84 (103),Correct
+391,Pulse,124,124,Correct
+391,awRR,16,16,Correct
+391,etCO2,53,53,Correct
+391,SpO2,100,100,Correct
+391,HR,124,V*% 124,Wrong
+391,Tperi,101.5,101.5,Correct
+392,NBP,140/84 (103),140/84 (103),Correct
+392,Pulse,126,126,Correct
+392,awRR,16,16,Correct
+392,etCO2,56,56,Correct
+392,SpO2,100,100,Correct
+392,HR,126,126,Correct
+392,Tperi,101.5,101.5,Correct
+393,NBP,140/84 (103),140/84 (103),Correct
+393,Pulse,126,126,Correct
+393,awRR,16,16,Correct
+393,etCO2,56,56,Correct
+393,SpO2,100,100,Correct
+393,HR,126,126,Correct
+393,Tperi,101.5,101.5,Correct
+394,NBP,140/84 (103),140/84 (103),Correct
+394,Pulse,126,126,Correct
+394,awRR,16,16,Correct
+394,etCO2,56,56,Correct
+394,SpO2,100,100,Correct
+394,HR,127,V*%127,Wrong
+394,Tperi,101.5,101.5,Correct
+395,NBP,140/84 (103),140/84 (103),Correct
+395,Pulse,127,126,Wrong
+395,awRR,16,16,Correct
+395,etCO2,56,56,Correct
+395,SpO2,100,100,Correct
+395,HR,127,V*%127,Wrong
+396,NBP,140/84 (103),140/84 (103),Correct
+396,Pulse,126,126,Correct
+396,awRR,16,16,Correct
+396,etCO2,57,57,Correct
+396,SpO2,100,100,Correct
+396,HR,127,V*%127,Wrong
+396,Tperi,101.5,101.5,Correct
+397,NBP,140/84 (103),140/84 (103),Correct
+397,Pulse,127,127,Correct
+397,awRR,16,16,Correct
+397,etCO2,57,57,Correct
+397,SpO2,100,100,Correct
+397,HR,127,127,Correct
+397,Tperi,101.5,101.5,Correct
+398,NBP,140/84 (103),140/84 (103),Correct
+398,Pulse,127,127,Correct
+398,awRR,16,16,Correct
+398,etCO2,57,57,Correct
+398,SpO2,100,100,Correct
+398,HR,127,127,Correct
+399,NBP,140/84 (103),140/84 (103),Correct
+399,Pulse,127,127,Correct
+399,awRR,16,16,Correct
+399,etCO2,58,58,Correct
+399,SpO2,100,100,Correct
+399,HR,127,127,Correct
+399,Tperi,101.5,101.5,Correct
+400,NBP,140/84 (103),140/84 (103),Correct
+400,Pulse,127,127,Correct
+400,awRR,16,16,Correct
+400,etCO2,55,55,Correct
+400,SpO2,99,99,Correct
+400,HR,127,127,Correct
+400,Tperi,101.6,101.6,Correct
+401,NBP,140/84 (103),140/84 (103),Correct
+401,Pulse,126,126,Correct
+401,awRR,16,16,Correct
+401,etCO2,55,55,Correct
+401,SpO2,99,99,Correct
+401,HR,126,126,Correct
+402,NBP,140/84 (103),140/84 (103),Correct
+402,Pulse,126,126,Correct
+402,awRR,16,16,Correct
+402,etCO2,55,55,Correct
+402,SpO2,99,99,Correct
+402,HR,126,126,Correct
+402,Tperi,101.6,101.6,Correct
+403,NBP,140/84 (103),140/84 (103),Correct
+403,Pulse,126,126,Correct
+403,awRR,16,16,Correct
+403,etCO2,57,57,Correct
+403,SpO2,99,99,Correct
+403,HR,126,126,Correct
+403,Tperi,101.6,101.6,Correct
+404,NBP,140/84 (103),140/84 (103),Correct
+404,Pulse,125,125,Correct
+404,awRR,16,16,Correct
+404,etCO2,57,57,Correct
+404,SpO2,99,99,Correct
+404,HR,125,125,Correct
+405,NBP,140/84 (103),140/84 (103),Correct
+405,Pulse,125,125,Correct
+405,awRR,16,16,Correct
+405,etCO2,57,57,Correct
+405,SpO2,99,199,Wrong
+405,HR,125,125,Correct
+405,Tperi,101.6,101.6,Correct
+406,NBP,140/84 (103),140/84 (103),Correct
+406,Pulse,125,125,Correct
+406,awRR,16,16,Correct
+406,etCO2,55,55,Correct
+406,SpO2,99,T99,Wrong
+406,HR,125,125,Correct
+406,Tperi,101.6,101.6,Correct
+407,NBP,140/84 (103),140/84 (103),Correct
+407,Pulse,125,125,Correct
+407,awRR,16,16,Correct
+407,etCO2,55,55,Correct
+407,SpO2,100,I100,Wrong
+407,HR,125,125,Correct
+407,Tperi,101.6,101.6,Correct
+408,NBP,140/84 (103),140/84 (103),Correct
+408,Pulse,125,125,Correct
+408,awRR,16,16,Correct
+408,etCO2,55,55,Correct
+408,SpO2,100,I100,Wrong
+408,HR,125,125,Correct
+408,Tperi,101.6,101.6,Correct
+409,NBP,140/84 (103),140/84 (103),Correct
+409,Pulse,125,125,Correct
+409,awRR,16,16,Correct
+409,etCO2,55,55,Correct
+409,SpO2,100,I100,Wrong
+409,HR,125,125,Correct
+409,Tperi,101.6,101.6,Correct
+410,NBP,140/84 (103),140/84 (103),Correct
+410,Pulse,125,125,Correct
+410,awRR,16,16,Correct
+410,etCO2,55,55,Correct
+410,SpO2,100,I100,Wrong
+410,HR,125,125,Correct
+411,NBP,140/84 (103),140/84 (103),Correct
+411,Pulse,126,126,Correct
+411,awRR,16,16,Correct
+411,etCO2,55,55,Correct
+411,SpO2,100,I100,Wrong
+411,HR,126,126,Correct
+411,Tperi,101.6,101.6,Correct
+412,NBP,140/84 (103),140/84 (103),Correct
+412,Pulse,126,126,Correct
+412,awRR,16,16,Correct
+412,etCO2,55,55,Correct
+412,SpO2,99,199,Wrong
+412,HR,126,126,Correct
+412,Tperi,101.7,1017,Wrong
+413,NBP,140/84 (103),140/84 (103),Correct
+413,Pulse,126,126,Correct
+413,awRR,16,16,Correct
+413,etCO2,55,55,Correct
+413,SpO2,99,199,Wrong
+413,HR,126,126,Correct
+414,NBP,140/84 (103),140/84 (103),Correct
+414,Pulse,126,126,Correct
+414,awRR,16,16,Correct
+414,etCO2,55,55,Correct
+414,SpO2,99,199,Wrong
+414,HR,126,126,Correct
+414,Tperi,101.7,1017,Wrong
+415,NBP,140/84 (103),140/84 (103),Correct
+415,Pulse,126,126,Correct
+415,awRR,16,16,Correct
+415,etCO2,55,55,Correct
+415,SpO2,99,199,Wrong
+415,HR,127,127,Correct
+415,Tperi,101.7,1017,Wrong
+416,NBP,140/84 (103),140/84 (103),Correct
+416,Pulse,126,126,Correct
+416,awRR,16,16,Correct
+416,etCO2,55,55,Correct
+416,SpO2,100,1100,Wrong
+416,HR,126,126,Correct
+417,NBP,140/84 (103),140/84 (103),Correct
+417,Pulse,126,126,Correct
+417,awRR,16,16,Correct
+417,etCO2,56,56,Correct
+417,SpO2,100,1100,Wrong
+417,HR,126,126,Correct
+418,NBP,140/84 (103),140/84 (103),Correct
+418,Pulse,126,126,Correct
+418,awRR,16,16,Correct
+418,etCO2,56,56,Correct
+418,SpO2,100,1100,Wrong
+418,HR,126,126,Correct
+418,Tperi,101.7,1017,Wrong
+419,NBP,140/84 (103),140/84 (103),Correct
+419,Pulse,125,125,Correct
+419,awRR,16,16,Correct
+419,etCO2,56,56,Correct
+419,SpO2,100,100,Correct
+419,HR,125,125,Correct
+419,Tperi,101.7,1017,Wrong
+420,NBP,140/84 (103),140/84 (103),Correct
+420,Pulse,125,125,Correct
+420,awRR,16,16,Correct
+420,etCO2,58,58,Correct
+420,SpO2,100,100,Correct
+420,HR,125,125,Correct
+421,NBP,140/84 (103),140/84 (103),Correct
+421,Pulse,125,125,Correct
+421,awRR,16,16,Correct
+421,etCO2,58,58,Correct
+421,SpO2,100,100,Correct
+421,HR,125,125,Correct
+421,Tperi,101.7,1017,Wrong
+422,NBP,140/84 (103),140/84 (103),Correct
+422,Pulse,125,125,Correct
+422,awRR,16,16,Correct
+422,etCO2,58,58,Correct
+422,SpO2,100,100,Correct
+422,HR,125,125,Correct
+423,NBP,140/84 (103),140/84 (103),Correct
+423,Pulse,125,125,Correct
+423,awRR,16,16,Correct
+423,etCO2,58,58,Correct
+423,SpO2,100,100,Correct
+423,HR,125,125,Correct
+423,Tperi,101.7,1017,Wrong
+424,NBP,140/84 (103),140/84 (103),Correct
+424,Pulse,125,125,Correct
+424,awRR,16,16,Correct
+424,etCO2,56,56,Correct
+424,SpO2,100,100,Correct
+424,HR,125,125,Correct
+424,Tperi,101.8,101.8,Correct
+425,NBP,140/84 (103),140/84 (103),Correct
+425,Pulse,124,124,Correct
+425,awRR,16,16,Correct
+425,etCO2,56,56,Correct
+425,SpO2,100,100,Correct
+425,HR,124,124,Correct
+426,NBP,140/84 (103),140/84 (103),Correct
+426,Pulse,124,124,Correct
+426,awRR,16,16,Correct
+426,etCO2,56,56,Correct
+426,SpO2,100,100,Correct
+426,HR,124,124,Correct
+426,Tperi,101.8,101.8,Correct
+427,NBP,140/84 (103),140/84 (103),Correct
+427,Pulse,124,124,Correct
+427,awRR,16,16,Correct
+427,etCO2,57,57,Correct
+427,SpO2,100,100,Correct
+427,HR,124,124,Correct
+427,Tperi,101.8,101.8,Correct
+428,NBP,140/84 (103),140/84 (103),Correct
+428,Pulse,124,124,Correct
+428,awRR,16,16,Correct
+428,etCO2,57,57,Correct
+428,SpO2,99,99,Correct
+428,HR,124,124,Correct
+429,NBP,140/84 (103),140/84 (103),Correct
+429,Pulse,124,124,Correct
+429,awRR,16,16,Correct
+429,etCO2,57,57,Correct
+429,SpO2,99,99,Correct
+429,HR,124,124,Correct
+429,Tperi,101.8,101.8,Correct
+430,NBP,140/84 (103),140/84 (103),Correct
+430,Pulse,123,123,Correct
+430,awRR,16,16,Correct
+430,etCO2,58,58,Correct
+430,SpO2,99,99,Correct
+430,HR,123,123,Correct
+430,Tperi,101.8,101.8,Correct
+431,NBP,140/84 (103),140/84 (103),Correct
+431,Pulse,123,123,Correct
+431,awRR,16,16,Correct
+431,etCO2,58,58,Correct
+431,SpO2,99,99,Correct
+431,HR,123,123,Correct
+431,Tperi,101.8,101.8,Correct
+432,NBP,,140/84 (103),False Positive
+432,Pulse,123,123,Correct
+432,awRR,16,16,Correct
+432,etCO2,58,58,Correct
+432,SpO2,99,99,Correct
+432,HR,123,123,Correct
+432,Tperi,101.8,101.8,Correct
+433,Pulse,123,123,Correct
+433,awRR,16,16,Correct
+433,etCO2,58,58,Correct
+433,SpO2,99,99,Correct
+433,HR,123,123,Correct
+433,Tperi,101.8,101.8,Correct
+434,NBP,142/87 (105),,Missed
+434,Pulse,123,123,Correct
+434,awRR,16,16,Correct
+434,etCO2,59,59,Correct
+434,SpO2,99,99,Correct
+434,HR,123,123,Correct
+435,NBP,142/87 (105),142/87 (105),Correct
+435,Pulse,123,1 23,Wrong
+435,awRR,16,16,Correct
+435,etCO2,57,57,Correct
+435,SpO2,99,99,Correct
+435,HR,123,123,Correct
+435,Tperi,101.8,101.8,Correct
+436,NBP,142/87 (105),142/87 (105),Correct
+436,Pulse,123,1 23,Wrong
+436,awRR,16,16,Correct
+436,etCO2,57,57,Correct
+436,SpO2,100,100,Correct
+436,HR,123,123,Correct
+436,Tperi,101.9,101.9,Correct
+437,NBP,142/87 (105),142/87 (105),Correct
+437,Pulse,123,1 23,Wrong
+437,awRR,16,16,Correct
+437,etCO2,57,57,Correct
+437,SpO2,100,100,Correct
+437,HR,123,123,Correct
+438,NBP,142/87 (105),142/87 (105),Correct
+438,Pulse,123,1 23,Wrong
+438,awRR,16,16,Correct
+438,etCO2,57,57,Correct
+438,SpO2,100,100,Correct
+438,HR,123,123,Correct
+438,Tperi,101.9,101.9,Correct
+439,NBP,142/87 (105),142/87 (105),Correct
+439,Pulse,123,123,Correct
+439,awRR,16,16,Correct
+439,etCO2,57,,Missed
+439,SpO2,100,100,Correct
+439,HR,123,,Missed
+439,Tperi,101.9,101.9,Correct
+440,NBP,142/87 (105),142/87 (105),Correct
+440,Pulse,123,123,Correct
+440,awRR,16,16,Correct
+440,etCO2,57,57,Correct
+440,SpO2,100,100,Correct
+440,HR,123,123,Correct
+441,NBP,142/87 (105),142/87 (105),Correct
+441,Pulse,122,122,Correct
+441,awRR,16,16,Correct
+441,etCO2,58,58,Correct
+441,SpO2,100,100,Correct
+441,HR,122,122,Correct
+441,Tperi,101.9,6  101.9,Wrong
+442,NBP,142/87 (105),142/87 (105),Correct
+442,Pulse,122,122,Correct
+442,awRR,16,16,Correct
+442,etCO2,56,56,Correct
+442,SpO2,100,100,Correct
+442,HR,122,122,Correct
+442,Tperi,101.9,6  101.9,Wrong
+443,NBP,142/87 (105),142/87 (105),Correct
+443,Pulse,122,122,Correct
+443,awRR,16,16,Correct
+443,etCO2,56,56,Correct
+443,SpO2,100,100,Correct
+443,HR,122,122,Correct
+444,NBP,142/87 (105),142/87 (105),Correct
+444,Pulse,122,122,Correct
+444,awRR,16,16,Correct
+444,etCO2,56,56,Correct
+444,SpO2,100,100,Correct
+444,HR,122,122,Correct
+444,Tperi,101.9,6  101.9,Wrong
+445,NBP,142/87 (105),142/87 (105),Correct
+445,Pulse,122,122,Correct
+445,awRR,16,16,Correct
+445,etCO2,59,59,Correct
+445,SpO2,100,100,Correct
+445,HR,122,122,Correct
+445,Tperi,101.9,6  101.9,Wrong
+446,NBP,142/87 (105),142/87 (105),Correct
+446,Pulse,122,122,Correct
+446,awRR,16,16,Correct
+446,etCO2,59,59,Correct
+446,SpO2,100,100,Correct
+446,HR,122,122,Correct
+447,NBP,142/87 (105),142/87 (105),Correct
+447,Pulse,122,122,Correct
+447,awRR,16,16,Correct
+447,etCO2,59,59,Correct
+447,SpO2,100,100,Correct
+447,HR,122,122,Correct
+447,Tperi,101.9,6  101.9,Wrong
+448,NBP,142/87 (105),142/87 (105),Correct
+448,Pulse,122,122,Correct
+448,awRR,16,16,Correct
+448,etCO2,60,60,Correct
+448,SpO2,99,99,Correct
+448,HR,122,122,Correct
+448,Tperi,102.0,6  102.0,Wrong
+449,NBP,142/87 (105),142/87 (105),Correct
+449,Pulse,122,122,Correct
+449,awRR,16,16,Correct
+449,etCO2,57,57,Correct
+449,SpO2,99,99,Correct
+449,HR,122,122,Correct
+450,NBP,142/87 (105),142/87 (105),Correct
+450,Pulse,122,122,Correct
+450,awRR,16,16,Correct
+450,etCO2,57,57,Correct
+450,SpO2,99,99,Correct
+450,HR,122,122,Correct
+450,Tperi,102.0,6  102.0,Wrong
+451,NBP,142/87 (105),142/87 (105),Correct
+451,Pulse,122,122,Correct
+451,awRR,16,16,Correct
+451,etCO2,57,57,Correct
+451,SpO2,99,99,Correct
+451,HR,122,122,Correct
+451,Tperi,102.0,6  102.0,Wrong
+452,NBP,142/87 (105),142/87 (105),Correct
+452,Pulse,123,123,Correct
+452,awRR,16,16,Correct
+452,etCO2,59,59,Correct
+452,SpO2,100,100,Correct
+452,HR,123,123,Correct
+453,NBP,142/87 (105),142/87 (105),Correct
+453,Pulse,123,123,Correct
+453,awRR,16,16,Correct
+453,etCO2,59,59,Correct
+453,SpO2,100,100,Correct
+453,HR,123,123,Correct
+453,Tperi,102.0,6  102.0,Wrong
+454,NBP,142/87 (105),142/87 (105),Correct
+454,Pulse,124,124,Correct
+454,awRR,16,16,Correct
+454,etCO2,59,59,Correct
+454,SpO2,100,100,Correct
+454,HR,124,124,Correct
+454,Tperi,102.0,6  102.0,Wrong
+455,NBP,142/87 (105),142/87 (105),Correct
+455,Pulse,124,124,Correct
+455,awRR,16,16,Correct
+455,etCO2,57,57,Correct
+455,SpO2,100,100,Correct
+455,HR,124,124,Correct
+455,Tperi,102.0,6  102.0,Wrong
+456,NBP,142/87 (105),142/87 (105),Correct
+456,Pulse,124,,Missed
+456,awRR,16,16,Correct
+456,etCO2,57,,Missed
+456,SpO2,100,100,Correct
+456,HR,124,,Missed
+456,Tperi,102.0,102.0,Correct
+457,NBP,142/87 (105),142/87 (105),Correct
+457,Pulse,124,,Missed
+457,awRR,16,16,Correct
+457,etCO2,57,,Missed
+457,SpO2,100,100,Correct
+457,HR,125,125,Correct
+457,Tperi,102.0,102.0,Correct
+458,NBP,142/87 (105),142/87 (105),Correct
+458,Pulse,124,,Missed
+458,awRR,16,16,Correct
+458,etCO2,57,,Missed
+458,SpO2,100,100,Correct
+458,HR,125,125,Correct
+459,NBP,142/87 (105),142/87 (105),Correct
+459,Pulse,124,,Missed
+459,awRR,16,16,Correct
+459,etCO2,59,,Missed
+459,SpO2,100,100,Correct
+459,HR,125,125,Correct
+459,Tperi,102.0,102.0,Correct
+460,NBP,142/87 (105),142/87 (105),Correct
+460,Pulse,124,,Missed
+460,awRR,16,16,Correct
+460,etCO2,59,,Missed
+460,SpO2,100,100,Correct
+460,HR,124,124,Correct
+460,Tperi,102.0,102.0,Correct
+461,NBP,142/87 (105),142/87 (105),Correct
+461,Pulse,124,,Missed
+461,awRR,16,16,Correct
+461,etCO2,59,,Missed
+461,SpO2,100,100,Correct
+461,HR,124,124,Correct
+462,NBP,142/87 (105),142/87 (105),Correct
+462,Pulse,124,,Missed
+462,awRR,16,16,Correct
+462,etCO2,60,60,Correct
+462,SpO2,100,100,Correct
+462,HR,124,124,Correct
+462,Tperi,102.0,102.0,Correct
+463,NBP,142/87 (105),142/87 (105),Correct
+463,Pulse,124,,Missed
+463,awRR,16,16,Correct
+463,etCO2,59,59,Correct
+463,SpO2,100,100,Correct
+463,HR,124,,Missed
+463,Tperi,102.0,102.0,Correct
+464,NBP,142/87 (105),142/87 (105),Correct
+464,Pulse,124,,Missed
+464,awRR,16,16,Correct
+464,etCO2,59,59,Correct
+464,SpO2,100,100,Correct
+464,HR,124,124,Correct
+465,NBP,142/87 (105),142/87 (105),Correct
+465,Pulse,124,,Missed
+465,awRR,16,16,Correct
+465,etCO2,59,59,Correct
+465,SpO2,100,100,Correct
+465,HR,124,124,Correct
+465,Tperi,102.0,102.0,Correct
+466,NBP,142/87 (105),142/87 (105),Correct
+466,Pulse,124,,Missed
+466,awRR,16,16,Correct
+466,etCO2,58,58,Correct
+466,SpO2,100,100,Correct
+466,HR,124,124,Correct
+466,Tperi,102.0,102.0,Correct
+467,NBP,142/87 (105),142/87 (105),Correct
+467,Pulse,123,123,Correct
+467,awRR,16,16,Correct
+467,etCO2,58,58,Correct
+467,SpO2,100,1100,Wrong
+467,HR,123,123,Correct
+467,Tperi,102.0,102.0,Correct
+468,NBP,142/87 (105),142/87 (105),Correct
+468,Pulse,123,123,Correct
+468,awRR,16,16,Correct
+468,etCO2,59,59,Correct
+468,SpO2,100,1100,Wrong
+468,HR,123,123,Correct
+469,NBP,142/87 (105),142/87 (105),Correct
+469,Pulse,123,123,Correct
+469,awRR,16,16,Correct
+469,etCO2,59,59,Correct
+469,SpO2,100,1100,Wrong
+469,HR,123,123,Correct
+469,Tperi,102.0,102.0,Correct
+470,NBP,142/87 (105),142/87 (105),Correct
+470,Pulse,123,123,Correct
+470,awRR,16,16,Correct
+470,etCO2,60,60,Correct
+470,SpO2,100,1100,Wrong
+470,HR,123,123,Correct
+471,NBP,142/87 (105),142/87 (105),Correct
+471,Pulse,123,123,Correct
+471,awRR,16,16,Correct
+471,etCO2,60,60,Correct
+471,SpO2,100,1100,Wrong
+471,HR,123,123,Correct
+471,Tperi,102.0,102.0,Correct
+472,NBP,142/87 (105),142/87 (105),Correct
+472,Pulse,123,123,Correct
+472,awRR,16,16,Correct
+472,etCO2,60,60,Correct
+472,SpO2,100,100,Correct
+472,HR,123,123,Correct
+472,Tperi,102.1,102.1,Correct
+473,NBP,142/87 (105),142/87 (105),Correct
+473,Pulse,123,123,Correct
+473,awRR,16,16,Correct
+473,etCO2,60,60,Correct
+473,SpO2,100,100,Correct
+473,HR,123,123,Correct
+474,NBP,142/87 (105),142/87 (105),Correct
+474,Pulse,123,123,Correct
+474,awRR,16,16,Correct
+474,etCO2,60,60,Correct
+474,SpO2,100,100,Correct
+474,HR,123,123,Correct
+474,Tperi,102.1,102.1,Correct
+475,NBP,142/87 (105),142/87 (105),Correct
+475,Pulse,123,123,Correct
+475,awRR,16,16,Correct
+475,etCO2,60,60,Correct
+475,SpO2,100,100,Correct
+475,HR,123,123,Correct
+475,Tperi,102.1,102.1,Correct
+476,NBP,142/87 (105),142/87 (105),Correct
+476,Pulse,123,123,Correct
+476,awRR,16,16,Correct
+476,etCO2,61,61,Correct
+476,SpO2,100,100,Correct
+476,HR,123,123,Correct
+477,NBP,142/87 (105),142/87 (105),Correct
+477,Pulse,123,123,Correct
+477,awRR,16,16,Correct
+477,etCO2,59,59,Correct
+477,SpO2,100,100,Correct
+477,HR,123,123,Correct
+477,Tperi,102.1,102.1,Correct
+478,NBP,142/87 (105),142/87 (105),Correct
+478,Pulse,124,124,Correct
+478,awRR,16,16,Correct
+478,etCO2,59,59,Correct
+478,SpO2,100,100,Correct
+478,HR,124,124,Correct
+478,Tperi,102.1,102.1,Correct
+479,NBP,142/87 (105),142/87 (105),Correct
+479,Pulse,124,124,Correct
+479,awRR,16,16,Correct
+479,etCO2,59,59,Correct
+479,SpO2,100,100,Correct
+479,HR,124,124,Correct
+480,NBP,142/87 (105),142/87 (105),Correct
+480,Pulse,124,124,Correct
+480,awRR,16,16,Correct
+480,etCO2,58,58,Correct
+480,SpO2,99,99,Correct
+480,HR,124,124,Correct
+481,NBP,142/87 (105),142/87 (105),Correct
+481,Pulse,124,124,Correct
+481,awRR,16,16,Correct
+481,etCO2,58,58,Correct
+481,SpO2,99,99,Correct
+481,HR,124,124,Correct
+481,Tperi,102.1,102.1,Correct
+482,NBP,142/87 (105),142/87 (105),Correct
+482,Pulse,124,124,Correct
+482,awRR,16,16,Correct
+482,etCO2,58,58,Correct
+482,SpO2,99,99,Correct
+482,HR,124,124,Correct
+483,NBP,142/87 (105),142/87 (105),Correct
+483,Pulse,124,124,Correct
+483,awRR,16,16,Correct
+483,etCO2,58,58,Correct
+483,SpO2,99,99,Correct
+483,HR,124,124,Correct
+484,NBP,142/87 (105),142/87 (105),Correct
+484,Pulse,124,124,Correct
+484,awRR,16,16,Correct
+484,etCO2,60,60,Correct
+484,SpO2,99,99,Correct
+484,HR,124,124,Correct
+484,Tperi,102.2,102.,Wrong
+485,NBP,142/87 (105),142/87 (105),Correct
+485,Pulse,124,124,Correct
+485,awRR,16,16,Correct
+485,etCO2,60,60,Correct
+485,SpO2,99,99,Correct
+485,HR,124,124,Correct
+486,NBP,142/87 (105),142/87 (105),Correct
+486,Pulse,124,124,Correct
+486,awRR,16,16,Correct
+486,etCO2,58,60,Wrong
+486,SpO2,99,99,Correct
+486,HR,124,124,Correct
+486,Tperi,102.2,102.2,Correct
+487,NBP,142/87 (105),142/87 (105),Correct
+487,Pulse,124,124,Correct
+487,awRR,16,16,Correct
+487,etCO2,58,58,Correct
+487,SpO2,99,99,Correct
+487,HR,124,124,Correct
+487,Tperi,102.2,102.2,Correct
+488,NBP,142/87 (105),142/87 (105),Correct
+488,Pulse,124,124,Correct
+488,awRR,16,16,Correct
+488,etCO2,58,58,Correct
+488,SpO2,100,100,Correct
+488,HR,124,124,Correct
+489,NBP,142/87 (105),142/87 (105),Correct
+489,Pulse,125,125,Correct
+489,awRR,16,16,Correct
+489,etCO2,58,58,Correct
+489,SpO2,100,100,Correct
+489,HR,125,125,Correct
+489,Tperi,102.2,102.2,Correct
+490,NBP,142/87 (105),142/87 (105),Correct
+490,Pulse,125,125,Correct
+490,awRR,16,16,Correct
+490,etCO2,61,58,Wrong
+490,SpO2,100,100,Correct
+490,HR,125,125,Correct
+490,Tperi,102.2,102.2,Correct
+491,NBP,142/87 (105),142/87 (105),Correct
+491,Pulse,125,125,Correct
+491,awRR,16,16,Correct
+491,etCO2,61,61,Correct
+491,SpO2,100,100,Correct
+491,HR,125,125,Correct
+492,NBP,,142/87 (105),False Positive
+492,Pulse,124,124,Correct
+492,awRR,16,16,Correct
+492,etCO2,61,61,Correct
+492,SpO2,100,100,Correct
+492,HR,125,125,Correct
+492,Tperi,102.2,102.2,Correct
+493,Pulse,124,,Missed
+493,awRR,16,16,Correct
+493,etCO2,61,,Missed
+493,SpO2,100,100,Correct
+493,HR,125,125,Correct
+493,Tperi,102.2,102.2,Correct
+494,NBP,139/84 (102),,Missed
+494,Pulse,124,,Missed
+494,awRR,16,16,Correct
+494,etCO2,58,,Missed
+494,SpO2,100,100,Correct
+494,HR,124,124,Correct
+495,NBP,139/84 (102),139/84 (102),Correct
+495,Pulse,124,,Missed
+495,awRR,16,16,Correct
+495,etCO2,58,,Missed
+495,SpO2,100,100,Correct
+495,HR,124,,Missed
+495,Tperi,102.2,102.2,Correct
+496,NBP,139/84 (102),139/84 (102),Correct
+496,Pulse,124,,Missed
+496,awRR,16,16,Correct
+496,etCO2,58,58,Correct
+496,SpO2,100,100,Correct
+496,HR,124,124,Correct
+496,Tperi,102.3,102.3,Correct
+497,NBP,139/84 (102),139/84 (102),Correct
+497,Pulse,123,123,Correct
+497,awRR,16,16,Correct
+497,etCO2,58,58,Correct
+497,SpO2,100,100,Correct
+497,HR,123,3 123,Wrong
+498,NBP,139/84 (102),139/84 (102),Correct
+498,Pulse,123,123,Correct
+498,awRR,16,16,Correct
+498,etCO2,61,61,Correct
+498,SpO2,100,100,Correct
+498,HR,123,3 123,Wrong
+498,Tperi,102.3,102.3,Correct
+499,NBP,139/84 (102),139/84 (102),Correct
+499,Pulse,122,122,Correct
+499,awRR,16,16,Correct
+499,etCO2,61,61,Correct
+499,SpO2,100,100,Correct
+499,HR,122,3% 122,Wrong
+499,Tperi,102.3,102.3,Correct
+500,NBP,139/84 (102),139/84 (102),Correct
+500,Pulse,122,122,Correct
+500,awRR,16,16,Correct
+500,etCO2,61,61,Correct
+500,SpO2,99,99,Correct
+500,HR,122,3% 122,Wrong
+501,NBP,139/84 (102),139/84 (102),Correct
+501,Pulse,122,122,Correct
+501,awRR,16,16,Correct
+501,etCO2,58,58,Correct
+501,SpO2,99,99,Correct
+501,HR,122,3% 122,Wrong
+502,NBP,139/84 (102),139/84 (102),Correct
+502,Pulse,122,122,Correct
+502,awRR,16,16,Correct
+502,etCO2,58,58,Correct
+502,SpO2,99,99,Correct
+502,HR,122,3% 122,Wrong
+502,Tperi,102.3,102.3,Correct
+503,NBP,139/84 (102),139/84 (102),Correct
+503,Pulse,122,122,Correct
+503,awRR,16,16,Correct
+503,etCO2,58,58,Correct
+503,SpO2,99,99,Correct
+503,HR,122,3 122,Wrong
+504,NBP,139/84 (102),139/84 (102),Correct
+504,Pulse,122,122,Correct
+504,awRR,16,16,Correct
+504,etCO2,58,58,Correct
+504,SpO2,99,99,Correct
+504,HR,122,122,Correct
+504,Tperi,102.3,102.3,Correct
+505,NBP,139/84 (102),139/84 (102),Correct
+505,Pulse,123,123,Correct
+505,awRR,16,16,Correct
+505,etCO2,59,59,Correct
+505,SpO2,99,99,Correct
+505,HR,123,123,Correct
+505,Tperi,102.3,102.3,Correct
+506,NBP,139/84 (102),139/84 (102),Correct
+506,Pulse,123,123,Correct
+506,awRR,16,16,Correct
+506,etCO2,59,59,Correct
+506,SpO2,99,99,Correct
+506,HR,123,123,Correct
+507,NBP,139/84 (102),139/84 (102),Correct
+507,Pulse,124,124,Correct
+507,awRR,16,16,Correct
+507,etCO2,59,59,Correct
+507,SpO2,99,99,Correct
+507,HR,124,3% 124,Wrong
+507,Tperi,102.3,102.3,Correct
+508,NBP,139/84 (102),139/84 (102),Correct
+508,Pulse,124,124,Correct
+508,awRR,16,16,Correct
+508,etCO2,60,60,Correct
+508,SpO2,100,100,Correct
+508,HR,124,3% 124,Wrong
+508,Tperi,102.4,102.4,Correct
+509,NBP,139/84 (102),139/84 (102),Correct
+509,Pulse,124,124,Correct
+509,awRR,16,16,Correct
+509,etCO2,60,60,Correct
+509,SpO2,100,100,Correct
+509,HR,125,125,Correct
+510,NBP,139/84 (102),139/84 (102),Correct
+510,Pulse,124,124,Correct
+510,awRR,16,16,Correct
+510,etCO2,60,60,Correct
+510,SpO2,100,1100,Wrong
+510,HR,125,125,Correct
+510,Tperi,102.4,102.,Wrong
+511,NBP,139/84 (102),139/84 (102),Correct
+511,Pulse,125,125,Correct
+511,awRR,16,16,Correct
+511,etCO2,60,60,Correct
+511,SpO2,100,1100,Wrong
+511,HR,125,125,Correct
+511,Tperi,102.4,102.4,Correct
+512,NBP,139/84 (102),139/84 (102),Correct
+512,Pulse,125,125,Correct
+512,awRR,16,16,Correct
+512,etCO2,58,58,Correct
+512,SpO2,99,199,Wrong
+512,HR,125,125,Correct
+513,NBP,139/84 (102),139/84 (102),Correct
+513,Pulse,125,125,Correct
+513,awRR,16,16,Correct
+513,etCO2,58,58,Correct
+513,SpO2,99,199,Wrong
+513,HR,125,125,Correct
+514,NBP,139/84 (102),139/84 (102),Correct
+514,Pulse,125,125,Correct
+514,awRR,16,16,Correct
+514,etCO2,58,58,Correct
+514,SpO2,99,199,Wrong
+514,HR,125,125,Correct
+514,Tperi,102.4,102.4,Correct
+515,NBP,139/84 (102),139/84 (102),Correct
+515,Pulse,125,125,Correct
+515,awRR,16,16,Correct
+515,etCO2,62,62,Correct
+515,SpO2,99,199,Wrong
+515,HR,125,125,Correct
+516,NBP,139/84 (102),139/84 (102),Correct
+516,Pulse,124,124,Correct
+516,awRR,16,16,Correct
+516,etCO2,62,62,Correct
+516,SpO2,100,1100,Wrong
+516,HR,124,3% 124,Wrong
+516,Tperi,102.4,102.4,Correct
+517,NBP,139/84 (102),139/84 (102),Correct
+517,Pulse,124,124,Correct
+517,awRR,16,16,Correct
+517,etCO2,62,62,Correct
+517,SpO2,100,100,Correct
+517,HR,124,3% 124,Wrong
+517,Tperi,102.4,102.4,Correct
+518,NBP,139/84 (102),139/84 (102),Correct
+518,Pulse,124,124,Correct
+518,awRR,16,16,Correct
+518,etCO2,62,62,Correct
+518,SpO2,100,100,Correct
+518,HR,124,124,Correct
+519,NBP,139/84 (102),139/84 (102),Correct
+519,Pulse,124,124,Correct
+519,awRR,16,16,Correct
+519,etCO2,62,62,Correct
+519,SpO2,100,100,Correct
+519,HR,124,124,Correct
+519,Tperi,102.4,102.4,Correct
+520,NBP,139/84 (102),139/84 (102),Correct
+520,Pulse,124,124,Correct
+520,awRR,16,16,Correct
+520,etCO2,62,62,Correct
+520,SpO2,100,100,Correct
+520,HR,124,124,Correct
+520,Tperi,102.5,102.5,Correct
+521,NBP,139/84 (102),139/84 (102),Correct
+521,Pulse,124,124,Correct
+521,awRR,16,16,Correct
+521,etCO2,62,62,Correct
+521,SpO2,100,100,Correct
+521,HR,124,124,Correct
+522,NBP,139/84 (102),139/84 (102),Correct
+522,Pulse,124,124,Correct
+522,awRR,16,16,Correct
+522,etCO2,60,60,Correct
+522,SpO2,100,100,Correct
+522,HR,124,124,Correct
+522,Tperi,102.5,102.5,Correct
+523,NBP,139/84 (102),139/84 (102),Correct
+523,Pulse,125,125,Correct
+523,awRR,16,16,Correct
+523,etCO2,60,60,Correct
+523,SpO2,100,100,Correct
+523,HR,125,125,Correct
+523,Tperi,102.5,102.5,Correct
+524,NBP,139/84 (102),139/84 (102),Correct
+524,Pulse,125,125,Correct
+524,awRR,16,16,Correct
+524,etCO2,60,60,Correct
+524,SpO2,100,100,Correct
+524,HR,125,125,Correct
+525,NBP,139/84 (102),139/84 (102),Correct
+525,Pulse,125,125,Correct
+525,awRR,16,16,Correct
+525,etCO2,60,60,Correct
+525,SpO2,100,A100,Wrong
+525,HR,125,125,Correct
+525,Tperi,102.5,102.5,Correct
+526,NBP,139/84 (102),139/84 (102),Correct
+526,Pulse,125,125,Correct
+526,awRR,16,16,Correct
+526,etCO2,62,62,Correct
+526,SpO2,100,A100,Wrong
+526,HR,125,125,Correct
+526,Tperi,102.5,102.5,Correct
+527,NBP,139/84 (102),139/84 (102),Correct
+527,Pulse,125,125,Correct
+527,awRR,16,16,Correct
+527,etCO2,62,62,Correct
+527,SpO2,100,A100,Wrong
+527,HR,126,126,Correct
+528,NBP,139/84 (102),139/84 (102),Correct
+528,Pulse,125,125,Correct
+528,awRR,16,16,Correct
+528,etCO2,62,62,Correct
+528,SpO2,99,99,Correct
+528,HR,126,126,Correct
+528,Tperi,102.5,102.5,Correct
+529,NBP,139/84 (102),139/84 (102),Correct
+529,Pulse,125,125,Correct
+529,awRR,16,16,Correct
+529,etCO2,62,62,Correct
+529,SpO2,99,99,Correct
+529,HR,125,125,Correct
+529,Tperi,102.5,102.5,Correct
+530,NBP,139/84 (102),139/84 (102),Correct
+530,Pulse,125,125,Correct
+530,awRR,16,16,Correct
+530,etCO2,62,62,Correct
+530,SpO2,99,99,Correct
+530,HR,125,125,Correct
+531,NBP,139/84 (102),139/84 (102),Correct
+531,Pulse,125,125,Correct
+531,awRR,16,16,Correct
+531,etCO2,62,62,Correct
+531,SpO2,99,99,Correct
+531,HR,125,125,Correct
+531,Tperi,102.5,102.5,Correct
+532,NBP,139/84 (102),139/84 (102),Correct
+532,Pulse,124,124,Correct
+532,awRR,16,16,Correct
+532,etCO2,62,62,Correct
+532,SpO2,99,99,Correct
+532,HR,124,124,Correct
+532,Tperi,102.6,102.6,Correct
+533,NBP,139/84 (102),139/84 (102),Correct
+533,Pulse,124,124,Correct
+533,awRR,16,16,Correct
+533,etCO2,59,59,Correct
+533,SpO2,99,99,Correct
+533,HR,124,3% 124,Wrong
+534,NBP,139/84 (102),139/84 (102),Correct
+534,Pulse,123,123,Correct
+534,awRR,16,16,Correct
+534,etCO2,59,59,Correct
+534,SpO2,99,99,Correct
+534,HR,123,3 123,Wrong
+534,Tperi,102.6,102.6,Correct
+535,NBP,139/84 (102),139/84 (102),Correct
+535,Pulse,123,123,Correct
+535,awRR,16,16,Correct
+535,etCO2,59,59,Correct
+535,SpO2,99,99,Correct
+535,HR,123,3 123,Wrong
+535,Tperi,102.6,102.6,Correct
+536,NBP,139/84 (102),139/84 (102),Correct
+536,Pulse,123,123,Correct
+536,awRR,16,16,Correct
+536,etCO2,60,60,Correct
+536,SpO2,100,100,Correct
+536,HR,123,3 123,Wrong
+537,NBP,139/84 (102),139/84 (102),Correct
+537,Pulse,122,122,Correct
+537,awRR,16,16,Correct
+537,etCO2,60,60,Correct
+537,SpO2,100,100,Correct
+537,HR,122,3 122,Wrong
+537,Tperi,102.6,102.6,Correct
+538,NBP,139/84 (102),139/84 (102),Correct
+538,Pulse,122,122,Correct
+538,awRR,16,16,Correct
+538,etCO2,60,60,Correct
+538,SpO2,100,100,Correct
+538,HR,122,3 122,Wrong
+538,Tperi,102.6,102.6,Correct
+539,NBP,139/84 (102),139/84 (102),Correct
+539,Pulse,122,122,Correct
+539,awRR,16,16,Correct
+539,etCO2,60,60,Correct
+539,SpO2,100,100,Correct
+539,HR,122,122,Correct
+540,NBP,139/84 (102),139/84 (102),Correct
+540,Pulse,122,122,Correct
+540,awRR,16,16,Correct
+540,etCO2,59,59,Correct
+540,SpO2,100,A100,Wrong
+540,HR,122,122,Correct
+540,Tperi,102.6,102.6,Correct
+541,NBP,139/84 (102),139/84 (102),Correct
+541,Pulse,122,122,Correct
+541,awRR,16,16,Correct
+541,etCO2,59,59,Correct
+541,SpO2,100,A100,Wrong
+541,HR,122,122,Correct
+541,Tperi,102.6,102.6,Correct
+542,NBP,139/84 (102),139/84 (102),Correct
+542,Pulse,122,122,Correct
+542,awRR,16,16,Correct
+542,etCO2,59,59,Correct
+542,SpO2,100,A100,Wrong
+542,HR,122,122,Correct
+543,NBP,139/84 (102),139/84 (102),Correct
+543,Pulse,122,122,Correct
+543,awRR,16,16,Correct
+543,etCO2,60,60,Correct
+543,SpO2,100,A100,Wrong
+543,HR,122,122,Correct
+543,Tperi,102.6,102.6,Correct
+544,NBP,139/84 (102),139/84 (102),Correct
+544,Pulse,122,122,Correct
+544,awRR,16,16,Correct
+544,etCO2,60,60,Correct
+544,SpO2,100,A100,Wrong
+544,HR,122,122,Correct
+544,Tperi,102.7,1027,Wrong
+545,NBP,139/84 (102),139/84 (102),Correct
+545,Pulse,122,122,Correct
+545,awRR,16,16,Correct
+545,etCO2,60,60,Correct
+545,SpO2,100,A100,Wrong
+545,HR,122,122,Correct
+546,NBP,139/84 (102),139/84 (102),Correct
+546,Pulse,122,122,Correct
+546,awRR,16,16,Correct
+546,etCO2,60,60,Correct
+546,SpO2,100,A100,Wrong
+546,HR,122,3% 122,Wrong
+546,Tperi,102.7,1027,Wrong
+547,NBP,139/84 (102),139/84 (102),Correct
+547,Pulse,123,123,Correct
+547,awRR,16,16,Correct
+547,etCO2,61,61,Correct
+547,SpO2,100,A100,Wrong
+547,HR,123,123,Correct
+547,Tperi,102.7,102.7,Correct
+548,NBP,139/84 (102),139/84 (102),Correct
+548,Pulse,123,123,Correct
+548,awRR,16,16,Correct
+548,etCO2,61,61,Correct
+548,SpO2,99,199,Wrong
+548,HR,123,t * 123,Wrong
+549,NBP,139/84 (102),139/84 (102),Correct
+549,Pulse,123,123,Correct
+549,awRR,16,16,Correct
+549,etCO2,61,61,Correct
+549,SpO2,99,199,Wrong
+549,HR,123,t * 123,Wrong
+549,Tperi,102.7,1027,Wrong
+550,NBP,139/84 (102),139/84 (102),Correct
+550,Pulse,124,124,Correct
+550,awRR,16,16,Correct
+550,etCO2,61,61,Correct
+550,SpO2,99,199,Wrong
+550,HR,124,t *% 124,Wrong
+550,Tperi,102.7,102.7,Correct
+551,NBP,139/84 (102),139/84 (102),Correct
+551,Pulse,124,124,Correct
+551,awRR,16,16,Correct
+551,etCO2,61,61,Correct
+551,SpO2,99,199,Wrong
+551,HR,124,t *% 124,Wrong
+552,NBP,,139/84 (102),False Positive
+552,Pulse,125,125,Correct
+552,awRR,16,16,Correct
+552,etCO2,61,61,Correct
+552,SpO2,100,1100,Wrong
+552,HR,125,t *%125,Wrong
+552,Tperi,102.7,102.7,Correct
+553,Pulse,125,125,Correct
+553,awRR,16,16,Correct
+553,etCO2,61,61,Correct
+553,SpO2,100,1100,Wrong
+553,HR,125,t *%125,Wrong
+553,Tperi,102.7,1027,Wrong
+554,NBP,138/83 (101),,Missed
+554,Pulse,125,125,Correct
+554,awRR,16,16,Correct
+554,etCO2,58,58,Correct
+554,SpO2,100,1100,Wrong
+554,HR,125,t *%125,Wrong
+555,NBP,138/83 (101),138/83 (101),Correct
+555,Pulse,126,126,Correct
+555,awRR,16,16,Correct
+555,etCO2,58,58,Correct
+555,SpO2,100,1100,Wrong
+555,HR,126,t *126,Wrong
+555,Tperi,102.7,102.7,Correct
+556,NBP,138/83 (101),138/83 (101),Correct
+556,Pulse,126,126,Correct
+556,awRR,16,16,Correct
+556,etCO2,58,58,Correct
+556,SpO2,100,1100,Wrong
+556,HR,126,t *%126,Wrong
+556,Tperi,102.8,102.8,Correct
+557,NBP,138/83 (101),138/83 (101),Correct
+557,Pulse,126,126,Correct
+557,awRR,16,16,Correct
+557,etCO2,58,61,Wrong
+557,SpO2,100,1100,Wrong
+557,HR,126,t *%126,Wrong
+558,NBP,138/83 (101),138/83 (101),Correct
+558,Pulse,126,126,Correct
+558,awRR,16,16,Correct
+558,etCO2,61,61,Correct
+558,SpO2,100,1100,Wrong
+558,HR,126,t *%126,Wrong
+558,Tperi,102.8,102.8,Correct
+559,NBP,138/83 (101),138/83 (101),Correct
+559,Pulse,126,126,Correct
+559,awRR,16,16,Correct
+559,etCO2,61,61,Correct
+559,SpO2,100,1100,Wrong
+559,HR,127,t '3%127,Wrong
+559,Tperi,102.8,102.8,Correct
+560,NBP,138/83 (101),138/83 (101),Correct
+560,Pulse,126,126,Correct
+560,awRR,16,16,Correct
+560,etCO2,61,61,Correct
+560,SpO2,100,1100,Wrong
+560,HR,127,t 3% 127,Wrong
+561,NBP,138/83 (101),138/83 (101),Correct
+561,Pulse,126,126,Correct
+561,awRR,16,16,Correct
+561,etCO2,61,61,Correct
+561,SpO2,100,1100,Wrong
+561,HR,127,t *3% 127,Wrong
+561,Tperi,102.8,102.8,Correct
+562,NBP,138/83 (101),138/83 (101),Correct
+562,Pulse,126,126,Correct
+562,awRR,16,16,Correct
+562,etCO2,61,61,Correct
+562,SpO2,100,J100,Wrong
+562,HR,126,t *126,Wrong
+562,Tperi,102.8,102.8,Correct
+563,NBP,138/83 (101),138/83 (101),Correct
+563,Pulse,126,126,Correct
+563,awRR,16,16,Correct
+563,etCO2,61,61,Correct
+563,SpO2,100,100,Correct
+563,HR,126,126,Correct
+564,NBP,138/83 (101),138/83 (101),Correct
+564,Pulse,126,126,Correct
+564,awRR,16,16,Correct
+564,etCO2,60,60,Correct
+564,SpO2,100,100,Correct
+564,HR,126,126,Correct
+564,Tperi,102.8,102.8,Correct
+565,NBP,138/83 (101),138/83 (101),Correct
+565,Pulse,126,126,Correct
+565,awRR,16,16,Correct
+565,etCO2,60,60,Correct
+565,SpO2,100,100,Correct
+565,HR,126,126,Correct
+565,Tperi,102.8,102.8,Correct
+566,NBP,138/83 (101),138/83 (101),Correct
+566,Pulse,125,125,Correct
+566,awRR,16,16,Correct
+566,etCO2,60,60,Correct
+566,SpO2,100,100,Correct
+566,HR,125,125,Correct
+567,NBP,138/83 (101),138/83 (101),Correct
+567,Pulse,125,125,Correct
+567,awRR,16,16,Correct
+567,etCO2,60,60,Correct
+567,SpO2,100,100,Correct
+567,HR,125,125,Correct
+567,Tperi,102.8,102.8,Correct
+568,NBP,138/83 (101),138/83 (101),Correct
+568,Pulse,124,124,Correct
+568,awRR,16,16,Correct
+568,etCO2,59,59,Correct
+568,SpO2,100,100,Correct
+568,HR,124,3% 124,Wrong
+568,Tperi,102.9,102.9,Correct
+569,NBP,138/83 (101),138/83 (101),Correct
+569,Pulse,124,124,Correct
+569,awRR,16,16,Correct
+569,etCO2,59,59,Correct
+569,SpO2,100,100,Correct
+569,HR,124,3% 124,Wrong
+570,NBP,138/83 (101),138/83 (101),Correct
+570,Pulse,123,123,Correct
+570,awRR,16,16,Correct
+570,etCO2,59,59,Correct
+570,SpO2,100,100,Correct
+570,HR,123,123,Correct
+570,Tperi,102.9,102.9,Correct
+571,NBP,138/83 (101),138/83 (101),Correct
+571,Pulse,123,123,Correct
+571,awRR,16,16,Correct
+571,etCO2,59,59,Correct
+571,SpO2,100,100,Correct
+571,HR,123,123,Correct
+571,Tperi,102.9,102.9,Correct
+572,NBP,138/83 (101),138/83 (101),Correct
+572,Pulse,123,123,Correct
+572,awRR,16,16,Correct
+572,etCO2,59,59,Correct
+572,SpO2,100,100,Correct
+572,HR,123,123,Correct
+573,NBP,138/83 (101),138/83 (101),Correct
+573,Pulse,123,123,Correct
+573,awRR,16,16,Correct
+573,etCO2,59,59,Correct
+573,SpO2,100,100,Correct
+573,HR,123,123,Correct
+573,Tperi,102.9,102.9,Correct
+574,NBP,138/83 (101),138/83 (101),Correct
+574,Pulse,123,123,Correct
+574,awRR,16,16,Correct
+574,etCO2,62,62,Correct
+574,SpO2,100,100,Correct
+574,HR,123,123,Correct
+574,Tperi,102.9,102.9,Correct
+575,NBP,138/83 (101),138/83 (101),Correct
+575,Pulse,123,123,Correct
+575,awRR,16,16,Correct
+575,etCO2,62,62,Correct
+575,SpO2,100,100,Correct
+575,HR,123,123,Correct
+576,NBP,138/83 (101),138/83 (101),Correct
+576,Pulse,123,123,Correct
+576,awRR,16,16,Correct
+576,etCO2,62,62,Correct
+576,SpO2,100,100,Correct
+576,HR,123,123,Correct
+576,Tperi,102.9,102.9,Correct
+577,NBP,138/83 (101),138/83 (101),Correct
+577,Pulse,123,123,Correct
+577,awRR,16,16,Correct
+577,etCO2,62,62,Correct
+577,SpO2,100,100,Correct
+577,HR,123,123,Correct
+577,Tperi,102.9,102.9,Correct
+578,NBP,138/83 (101),138/83 (101),Correct
+578,Pulse,123,123,Correct
+578,awRR,16,16,Correct
+578,etCO2,62,62,Correct
+578,SpO2,100,100,Correct
+578,HR,123,123,Correct
+579,NBP,138/83 (101),138/83 (101),Correct
+579,Pulse,123,123,Correct
+579,awRR,16,16,Correct
+579,etCO2,62,62,Correct
+579,SpO2,100,100,Correct
+579,HR,123,123,Correct
+579,Tperi,102.9,102.9,Correct
+580,NBP,138/83 (101),138/83 (101),Correct
+580,Pulse,123,123,Correct
+580,awRR,16,16,Correct
+580,etCO2,62,62,Correct
+580,SpO2,99,99,Correct
+580,HR,123,123,Correct
+580,Tperi,103.0,103.,Wrong
+581,NBP,138/83 (101),138/83 (101),Correct
+581,Pulse,123,123,Correct
+581,awRR,16,16,Correct
+581,etCO2,62,62,Correct
+581,SpO2,99,99,Correct
+581,HR,123,123,Correct
+582,NBP,138/83 (101),138/83 (101),Correct
+582,Pulse,123,123,Correct
+582,awRR,16,16,Correct
+582,etCO2,60,60,Correct
+582,SpO2,99,99,Correct
+582,HR,123,123,Correct
+582,Tperi,103.0,103.,Wrong
+583,NBP,138/83 (101),138/83 (101),Correct
+583,Pulse,123,123,Correct
+583,awRR,16,16,Correct
+583,etCO2,60,60,Correct
+583,SpO2,99,99,Correct
+583,HR,123,123,Correct
+583,Tperi,103.0,103.,Wrong
+584,NBP,138/83 (101),138/83 (101),Correct
+584,Pulse,123,123,Correct
+584,awRR,16,16,Correct
+584,etCO2,60,60,Correct
+584,SpO2,99,99,Correct
+584,HR,123,123,Correct
+585,NBP,138/83 (101),138/83 (101),Correct
+585,Pulse,123,123,Correct
+585,awRR,16,16,Correct
+585,etCO2,60,60,Correct
+585,SpO2,99,99,Correct
+585,HR,123,123,Correct
+585,Tperi,103.0,103.,Wrong
+586,NBP,138/83 (101),138/83 (101),Correct
+586,Pulse,123,123,Correct
+586,awRR,16,16,Correct
+586,etCO2,60,60,Correct
+586,SpO2,99,99,Correct
+586,HR,123,123,Correct
+586,Tperi,103.0,103.,Wrong
+587,NBP,138/83 (101),138/83 (101),Correct
+587,Pulse,123,123,Correct
+587,awRR,16,16,Correct
+587,etCO2,60,60,Correct
+587,SpO2,99,99,Correct
+587,HR,123,123,Correct
+588,NBP,138/83 (101),138/83 (101),Correct
+588,Pulse,122,122,Correct
+588,awRR,16,16,Correct
+588,etCO2,60,60,Correct
+588,SpO2,100,100,Correct
+588,HR,122,122,Correct
+588,Tperi,103.0,103.,Wrong
+589,NBP,138/83 (101),138/83 (101),Correct
+589,Pulse,122,122,Correct
+589,awRR,16,16,Correct
+589,etCO2,60,60,Correct
+589,SpO2,100,100,Correct
+589,HR,122,122,Correct
+589,Tperi,103.0,103.,Wrong
+590,NBP,138/83 (101),138/83 (101),Correct
+590,Pulse,122,122,Correct
+590,awRR,16,16,Correct
+590,etCO2,60,60,Correct
+590,SpO2,100,100,Correct
+590,HR,122,122,Correct
+591,NBP,138/83 (101),138/83 (101),Correct
+591,Pulse,122,122,Correct
+591,awRR,16,16,Correct
+591,etCO2,60,60,Correct
+591,SpO2,100,100,Correct
+591,HR,122,122,Correct
+591,Tperi,103.0,103.,Wrong
+592,NBP,138/83 (101),138/83 (101),Correct
+592,Pulse,122,122,Correct
+592,awRR,16,16,Correct
+592,etCO2,61,61,Correct
+592,SpO2,100,100,Correct
+592,HR,122,122,Correct
+592,Tperi,103.0,103.,Wrong
+593,NBP,138/83 (101),138/83 (101),Correct
+593,Pulse,122,122,Correct
+593,awRR,16,16,Correct
+593,etCO2,61,61,Correct
+593,SpO2,100,100,Correct
+593,HR,122,4*3% 122,Wrong
+594,NBP,138/83 (101),138/83 (101),Correct
+594,Pulse,122,122,Correct
+594,awRR,16,16,Correct
+594,etCO2,61,61,Correct
+594,SpO2,100,100,Correct
+594,HR,122,4*3% 122,Wrong
+594,Tperi,103.0,103.,Wrong
+595,NBP,138/83 (101),138/83 (101),Correct
+595,Pulse,122,122,Correct
+595,awRR,16,16,Correct
+595,etCO2,61,61,Correct
+595,SpO2,100,100,Correct
+595,HR,122,4*3% 122,Wrong
+595,Tperi,103.0,103.,Wrong
+596,NBP,138/83 (101),138/83 (101),Correct
+596,Pulse,122,122,Correct
+596,awRR,16,16,Correct
+596,etCO2,58,58,Correct
+596,SpO2,100,100,Correct
+596,HR,122,4*3% 122,Wrong
+597,NBP,138/83 (101),138/83 (101),Correct
+597,Pulse,122,122,Correct
+597,awRR,16,16,Correct
+597,etCO2,58,58,Correct
+597,SpO2,100,100,Correct
+597,HR,122,4*3% 122,Wrong
+597,Tperi,103.0,103.,Wrong
+598,NBP,138/83 (101),138/83 (101),Correct
+598,Pulse,122,122,Correct
+598,awRR,16,16,Correct
+598,etCO2,58,58,Correct
+598,SpO2,100,100,Correct
+598,HR,122,4*3% 122,Wrong
+598,Tperi,103.0,103.,Wrong
+599,NBP,138/83 (101),138/83 (101),Correct
+599,Pulse,122,122,Correct
+599,awRR,16,16,Correct
+599,etCO2,59,59,Correct
+599,SpO2,100,100,Correct
+599,HR,122,4*3% 122,Wrong
+600,NBP,138/83 (101),138/83 (101),Correct
+600,Pulse,122,122,Correct
+600,awRR,16,16,Correct
+600,etCO2,59,59,Correct
+600,SpO2,99,99,Correct
+600,HR,122,3122,Wrong
+600,Tperi,103.0,103.,Wrong
+601,NBP,138/83 (101),138/83 (101),Correct
+601,Pulse,122,122,Correct
+601,awRR,16,16,Correct
+601,etCO2,59,59,Correct
+601,SpO2,99,199,Wrong
+601,HR,122,3 122,Wrong
+601,Tperi,103.0,103.,Wrong
+602,NBP,138/83 (101),138/83 (101),Correct
+602,Pulse,122,122,Correct
+602,awRR,16,16,Correct
+602,etCO2,59,59,Correct
+602,SpO2,99,199,Wrong
+602,HR,122,122,Correct
+603,NBP,138/83 (101),138/83 (101),Correct
+603,Pulse,122,122,Correct
+603,awRR,16,16,Correct
+603,etCO2,59,59,Correct
+603,SpO2,99,199,Wrong
+603,HR,122,122,Correct
+603,Tperi,103.0,103.,Wrong
+604,NBP,138/83 (101),138/83 (101),Correct
+604,Pulse,122,122,Correct
+604,awRR,16,16,Correct
+604,etCO2,59,59,Correct
+604,SpO2,99,199,Wrong
+604,HR,122,122,Correct
+604,Tperi,103.1,103.1,Correct
+605,NBP,138/83 (101),138/83 (101),Correct
+605,Pulse,122,122,Correct
+605,awRR,16,16,Correct
+605,etCO2,59,59,Correct
+605,SpO2,99,199,Wrong
+605,HR,122,122,Correct
+606,NBP,138/83 (101),138/83 (101),Correct
+606,Pulse,123,123,Correct
+606,awRR,16,16,Correct
+606,etCO2,59,59,Correct
+606,SpO2,99,199,Wrong
+606,HR,122,123,Wrong
+606,Tperi,103.1,103.,Wrong
+607,NBP,138/83 (101),138/83 (101),Correct
+607,Pulse,123,123,Correct
+607,awRR,16,16,Correct
+607,etCO2,59,59,Correct
+607,SpO2,99,199,Wrong
+607,HR,123,123,Correct
+607,Tperi,103.1,103.,Wrong
+608,NBP,138/83 (101),138/83 (101),Correct
+608,Pulse,123,123,Correct
+608,awRR,16,16,Correct
+608,etCO2,59,59,Correct
+608,SpO2,100,A100,Wrong
+608,HR,123,I'3 123,Wrong
+609,NBP,138/83 (101),138/83 (101),Correct
+609,Pulse,123,123,Correct
+609,awRR,16,16,Correct
+609,etCO2,59,59,Correct
+609,SpO2,100,A100,Wrong
+609,HR,123,3 123,Wrong
+609,Tperi,103.1,103.,Wrong
+610,NBP,138/83 (101),138/83 (101),Correct
+610,Pulse,123,123,Correct
+610,awRR,16,16,Correct
+610,etCO2,60,60,Correct
+610,SpO2,100,A100,Wrong
+610,HR,123,3 123,Wrong
+610,Tperi,103.1,103.,Wrong
+611,NBP,138/83 (101),138/83 (101),Correct
+611,Pulse,123,123,Correct
+611,awRR,16,16,Correct
+611,etCO2,60,60,Correct
+611,SpO2,100,A100,Wrong
+611,HR,123,3 123,Wrong
+612,NBP,,138/83 (101),False Positive
+612,Pulse,123,123,Correct
+612,awRR,16,16,Correct
+612,etCO2,58,58,Correct
+612,SpO2,99,99,Correct
+612,HR,123,3 123,Wrong
+612,Tperi,103.1,103.,Wrong
+613,NBP,139/85 (103),,Missed
+613,Pulse,123,123,Correct
+613,awRR,16,16,Correct
+613,etCO2,58,58,Correct
+613,SpO2,99,99,Correct
+613,HR,123,3 123,Wrong
+613,Tperi,103.1,103.,Wrong
+614,NBP,139/85 (103),,Missed
+614,Pulse,123,123,Correct
+614,awRR,16,16,Correct
+614,etCO2,58,58,Correct
+614,SpO2,99,99,Correct
+614,HR,123,3 123,Wrong
+615,NBP,139/85 (103),139/85 (103),Correct
+615,Pulse,123,123,Correct
+615,awRR,16,16,Correct
+615,etCO2,58,58,Correct
+615,SpO2,99,99,Correct
+615,HR,123,123,Correct
+615,Tperi,103.1,103.,Wrong
+616,NBP,139/85 (103),139/85 (103),Correct
+616,Pulse,123,123,Correct
+616,awRR,16,16,Correct
+616,etCO2,58,58,Correct
+616,SpO2,100,100,Correct
+616,HR,123,123,Correct
+616,Tperi,103.1,103.1,Correct
+617,NBP,139/85 (103),139/85 (103),Correct
+617,Pulse,123,123,Correct
+617,awRR,16,16,Correct
+617,etCO2,62,62,Correct
+617,SpO2,100,100,Correct
+617,HR,123,123,Correct
+618,NBP,139/85 (103),139/85 (103),Correct
+618,Pulse,124,124,Correct
+618,awRR,16,16,Correct
+618,etCO2,62,62,Correct
+618,SpO2,100,100,Correct
+618,HR,124,124,Correct
+618,Tperi,103.1,103.,Wrong
+619,NBP,139/85 (103),139/85 (103),Correct
+619,Pulse,124,124,Correct
+619,awRR,16,16,Correct
+619,etCO2,62,62,Correct
+619,SpO2,100,100,Correct
+619,HR,124,124,Correct
+619,Tperi,103.1,103.,Wrong
+620,NBP,139/85 (103),139/85 (103),Correct
+620,Pulse,124,124,Correct
+620,awRR,16,16,Correct
+620,etCO2,61,61,Correct
+620,SpO2,100,100,Correct
+620,HR,124,124,Correct
+621,NBP,139/85 (103),139/85 (103),Correct
+621,Pulse,124,124,Correct
+621,awRR,16,16,Correct
+621,etCO2,61,61,Correct
+621,SpO2,100,100,Correct
+621,HR,124,124,Correct
+621,Tperi,103.1,103.,Wrong
+622,NBP,139/85 (103),139/85 (103),Correct
+622,Pulse,125,125,Correct
+622,awRR,16,16,Correct
+622,etCO2,61,61,Correct
+622,SpO2,100,100,Correct
+622,HR,125,125,Correct
+622,Tperi,103.1,103.,Wrong
+623,NBP,139/85 (103),139/85 (103),Correct
+623,Pulse,125,125,Correct
+623,awRR,16,16,Correct
+623,etCO2,61,61,Correct
+623,SpO2,100,T100,Wrong
+623,HR,125,125,Correct
+624,NBP,139/85 (103),139/85 (103),Correct
+624,Pulse,125,125,Correct
+624,awRR,16,16,Correct
+624,etCO2,59,59,Correct
+624,SpO2,100,1100,Wrong
+624,HR,125,3 125,Wrong
+624,Tperi,103.1,103.,Wrong
+625,NBP,139/85 (103),139/85 (103),Correct
+625,Pulse,125,125,Correct
+625,awRR,16,16,Correct
+625,etCO2,59,59,Correct
+625,SpO2,100,1100,Wrong
+625,HR,125,3 125,Wrong
+625,Tperi,103.1,103.,Wrong
+626,NBP,139/85 (103),139/85 (103),Correct
+626,Pulse,125,125,Correct
+626,awRR,16,16,Correct
+626,etCO2,59,59,Correct
+626,SpO2,100,1100,Wrong
+626,HR,125,125,Correct
+627,NBP,139/85 (103),139/85 (103),Correct
+627,Pulse,125,125,Correct
+627,awRR,16,16,Correct
+627,etCO2,59,60,Wrong
+627,SpO2,100,1100,Wrong
+627,HR,125,125,Correct
+627,Tperi,103.1,103.,Wrong
+628,NBP,139/85 (103),139/85 (103),Correct
+628,Pulse,125,125,Correct
+628,awRR,16,16,Correct
+628,etCO2,60,60,Correct
+628,SpO2,99,199,Wrong
+628,HR,125,125,Correct
+628,Tperi,103.1,103.,Wrong
+629,NBP,139/85 (103),139/85 (103),Correct
+629,Pulse,125,125,Correct
+629,awRR,16,16,Correct
+629,etCO2,60,60,Correct
+629,SpO2,99,199,Wrong
+629,HR,125,3 125,Wrong
+630,NBP,139/85 (103),139/85 (103),Correct
+630,Pulse,124,124,Correct
+630,awRR,16,16,Correct
+630,etCO2,60,60,Correct
+630,SpO2,99,99,Correct
+630,HR,124,124,Correct
+630,Tperi,103.1,103.,Wrong
+631,NBP,139/85 (103),139/85 (103),Correct
+631,Pulse,124,124,Correct
+631,awRR,16,16,Correct
+631,etCO2,62,62,Correct
+631,SpO2,99,99,Correct
+631,HR,124,124,Correct
+631,Tperi,103.1,103.1,Correct
+632,NBP,139/85 (103),139/85 (103),Correct
+632,Pulse,124,,Missed
+632,awRR,16,16,Correct
+632,etCO2,62,62,Correct
+632,SpO2,99,99,Correct
+632,HR,124,124,Correct
+633,NBP,139/85 (103),139/85 (103),Correct
+633,Pulse,124,,Missed
+633,awRR,16,16,Correct
+633,etCO2,62,62,Correct
+633,SpO2,99,99,Correct
+633,HR,124,124,Correct
+633,Tperi,103.1,103.1,Correct
+634,NBP,139/85 (103),139/85 (103),Correct
+634,Pulse,124,,Missed
+634,awRR,16,16,Correct
+634,etCO2,60,,Missed
+634,SpO2,99,99,Correct
+634,HR,124,124,Correct
+634,Tperi,103.1,103.1,Correct
+635,NBP,139/85 (103),139/85 (103),Correct
+635,Pulse,124,,Missed
+635,awRR,16,16,Correct
+635,etCO2,60,,Missed
+635,SpO2,99,99,Correct
+635,HR,124,124,Correct
+636,NBP,139/85 (103),139/85 (103),Correct
+636,Pulse,124,,Missed
+636,awRR,16,16,Correct
+636,etCO2,60,60,Correct
+636,SpO2,100,100,Correct
+636,HR,124,124,Correct
+636,Tperi,103.1,103.1,Correct
+637,NBP,139/85 (103),139/85 (103),Correct
+637,Pulse,124,,Missed
+637,awRR,16,16,Correct
+637,etCO2,60,60,Correct
+637,SpO2,100,100,Correct
+637,HR,124,124,Correct
+637,Tperi,103.1,103.1,Correct
+638,NBP,139/85 (103),139/85 (103),Correct
+638,Pulse,125,125,Correct
+638,awRR,16,16,Correct
+638,etCO2,62,62,Correct
+638,SpO2,100,100,Correct
+638,HR,125,125,Correct
+639,NBP,139/85 (103),139/85 (103),Correct
+639,Pulse,125,125,Correct
+639,awRR,16,16,Correct
+639,etCO2,62,62,Correct
+639,SpO2,100,100,Correct
+639,HR,125,125,Correct
+639,Tperi,103.1,103.1,Correct
+640,NBP,139/85 (103),139/85 (103),Correct
+640,Pulse,125,125,Correct
+640,awRR,16,16,Correct
+640,etCO2,62,62,Correct
+640,SpO2,100,100,Correct
+640,HR,125,125,Correct
+640,Tperi,103.1,103.1,Correct
+641,NBP,139/85 (103),139/85 (103),Correct
+641,Pulse,125,125,Correct
+641,awRR,16,16,Correct
+641,etCO2,58,58,Correct
+641,SpO2,100,100,Correct
+641,HR,125,125,Correct
+642,NBP,139/85 (103),139/85 (103),Correct
+642,Pulse,125,125,Correct
+642,awRR,16,16,Correct
+642,etCO2,58,58,Correct
+642,SpO2,100,100,Correct
+642,HR,125,125,Correct
+642,Tperi,103.1,103.1,Correct
+643,NBP,139/85 (103),139/85 (103),Correct
+643,Pulse,125,125,Correct
+643,awRR,16,16,Correct
+643,etCO2,58,58,Correct
+643,SpO2,100,100,Correct
+643,HR,125,125,Correct
+643,Tperi,103.1,103.1,Correct
+644,NBP,139/85 (103),139/85 (103),Correct
+644,Pulse,125,125,Correct
+644,awRR,16,16,Correct
+644,etCO2,58,58,Correct
+644,SpO2,100,100,Correct
+644,HR,125,I* 125,Wrong
+645,NBP,139/85 (103),139/85 (103),Correct
+645,Pulse,125,125,Correct
+645,awRR,16,16,Correct
+645,etCO2,61,61,Correct
+645,SpO2,100,100,Correct
+645,HR,125,I* 125,Wrong
+645,Tperi,103.1,103.1,Correct
+646,NBP,139/85 (103),139/85 (103),Correct
+646,Pulse,125,125,Correct
+646,awRR,16,16,Correct
+646,etCO2,61,61,Correct
+646,SpO2,100,100,Correct
+646,HR,125,125,Correct
+646,Tperi,103.1,103.1,Correct
+647,NBP,139/85 (103),139/85 (103),Correct
+647,Pulse,125,125,Correct
+647,awRR,16,16,Correct
+647,etCO2,61,61,Correct
+647,SpO2,100,100,Correct
+647,HR,125,125,Correct
+648,NBP,139/85 (103),139/85 (103),Correct
+648,Pulse,125,125,Correct
+648,awRR,16,16,Correct
+648,etCO2,59,59,Correct
+648,SpO2,99,99,Correct
+648,HR,125,125,Correct
+648,Tperi,103.1,103.1,Correct
+649,NBP,139/85 (103),139/85 (103),Correct
+649,Pulse,125,125,Correct
+649,awRR,16,16,Correct
+649,etCO2,59,59,Correct
+649,SpO2,99,99,Correct
+649,HR,125,125,Correct
+649,Tperi,103.1,103.1,Correct
+650,NBP,139/85 (103),139/85 (103),Correct
+650,Pulse,125,125,Correct
+650,awRR,16,16,Correct
+650,etCO2,59,59,Correct
+650,SpO2,99,99,Correct
+650,HR,125,125,Correct
+651,NBP,139/85 (103),139/85 (103),Correct
+651,Pulse,125,125,Correct
+651,awRR,16,16,Correct
+651,etCO2,59,59,Correct
+651,SpO2,99,99,Correct
+651,HR,125,125,Correct
+651,Tperi,103.1,103.1,Correct
+652,NBP,139/85 (103),139/85 (103),Correct
+652,Pulse,126,126,Correct
+652,awRR,16,16,Correct
+652,etCO2,59,59,Correct
+652,SpO2,100,100,Correct
+652,HR,126,126,Correct
+652,Tperi,103.1,103.1,Correct
+653,NBP,139/85 (103),139/85 (103),Correct
+653,Pulse,126,126,Correct
+653,awRR,16,16,Correct
+653,etCO2,59,59,Correct
+653,SpO2,100,100,Correct
+653,HR,126,126,Correct
+654,NBP,139/85 (103),139/85 (103),Correct
+654,Pulse,126,126,Correct
+654,awRR,16,16,Correct
+654,etCO2,59,59,Correct
+654,SpO2,100,100,Correct
+654,HR,126,126,Correct
+654,Tperi,103.1,103.1,Correct
+655,NBP,139/85 (103),139/85 (103),Correct
+655,Pulse,126,126,Correct
+655,awRR,16,16,Correct
+655,etCO2,59,59,Correct
+655,SpO2,100,100,Correct
+655,HR,126,126,Correct
+655,Tperi,103.1,103.1,Correct
+656,NBP,139/85 (103),139/85 (103),Correct
+656,Pulse,126,126,Correct
+656,awRR,16,16,Correct
+656,etCO2,59,59,Correct
+656,SpO2,100,100,Correct
+656,HR,126,126,Correct
+657,NBP,139/85 (103),139/85 (103),Correct
+657,Pulse,126,126,Correct
+657,awRR,16,16,Correct
+657,etCO2,59,59,Correct
+657,SpO2,100,100,Correct
+657,HR,126,126,Correct
+657,Tperi,103.1,103.1,Correct
+658,NBP,139/85 (103),139/85 (103),Correct
+658,Pulse,126,127,Wrong
+658,awRR,16,16,Correct
+658,etCO2,59,59,Correct
+658,SpO2,100,100,Correct
+658,HR,126,3 127,Wrong
+658,Tperi,103.1,103.1,Correct
+659,NBP,139/85 (103),139/85 (103),Correct
+659,Pulse,127,127,Correct
+659,awRR,16,16,Correct
+659,etCO2,60,E60,Wrong
+659,SpO2,100,,Missed
+659,HR,127,3 127,Wrong
+660,NBP,139/85 (103),139/85 (103),Correct
+660,Pulse,127,127,Correct
+660,awRR,16,16,Correct
+660,etCO2,60,60,Correct
+660,SpO2,100,100,Correct
+660,HR,127,3 127,Wrong
+660,Tperi,103.1,103.1,Correct
+661,NBP,139/85 (103),139/85 (103),Correct
+661,Pulse,127,127,Correct
+661,awRR,16,16,Correct
+661,etCO2,60,60,Correct
+661,SpO2,100,100,Correct
+661,HR,127,1 *3 127,Wrong
+661,Tperi,103.1,103.1,Correct
+662,NBP,139/85 (103),139/85 (103),Correct
+662,Pulse,127,127,Correct
+662,awRR,16,16,Correct
+662,etCO2,60,60,Correct
+662,SpO2,100,100,Correct
+662,HR,127,1 *3 127,Wrong
+663,NBP,139/85 (103),139/85 (103),Correct
+663,Pulse,127,127,Correct
+663,awRR,16,16,Correct
+663,etCO2,60,60,Correct
+663,SpO2,100,100,Correct
+663,HR,128,1 *3 128,Wrong
+663,Tperi,103.1,103.1,Correct

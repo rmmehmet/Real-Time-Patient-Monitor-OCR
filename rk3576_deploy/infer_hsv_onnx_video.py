@@ -126,6 +126,20 @@ from pp_ocr_pre_post import (
     rec_preprocess, ctc_greedy_decode,
     get_rotate_crop_image, REC_INPUT_SHAPE,
 )
+import screen_tracker
+
+# 2026-07-27: OCR-based screen change detection (screen_tracker.py) - module-
+# level snapshot of recognize_and_merge()'s LAST confident boxes/pairs, for
+# screen_tracker.try_build_reference() to consume after every full recognize
+# while still cold. This file has no class/self to hang these off of (det_
+# and_crop()/recognize_and_merge() are plain functions, not backend methods
+# like ../pc_pipeline/ocr_backend/paddle_backend.py's PaddleOCRBackend) - a
+# module-level global is the natural equivalent, same role as that class's
+# self.last_confident_pairs/self.last_confident_boxes. Populated additively
+# inside recognize_and_merge() below; that function's own return value and
+# existing behavior are unchanged.
+last_confident_pairs = []
+last_confident_boxes = {}
 
 ACTIVE_CHANNELS_DEFAULT = {"green": True, "yellow": True, "white": True, "red": True}
 KEY_TO_CHANNEL = {ord("1"): "green", ord("2"): "yellow", ord("3"): "white", ord("4"): "red"}
@@ -137,6 +151,16 @@ KEY_TO_CHANNEL = {ord("1"): "green", ord("2"): "yellow", ord("3"): "white", ord(
 # ROI Merge zaten waveform-seklindeki (dusuk doluluk oranli) kutulari eliyor
 # (bkz. roi_merge.DEFAULT_MIN_FILL_RATIO), bu esik ikinci bir guvenlik agi.
 MIN_CONFIDENCE_DEFAULT = 0.6
+
+# screen_tracker.py tuning - ../pc_pipeline/config.py'nin OCRConfig'indeki
+# ayni-adli alanlarla BIREBIR ayni degerler (bkz. o dosyanin
+# screen_change_check_interval_sec/expected_labels/label_match_quorum_ratio/
+# label_similarity_threshold/label_position_tolerance_px alanlari).
+SCREEN_CHANGE_CHECK_INTERVAL_SEC = 5.0
+EXPECTED_LABELS = ("HR", "Pulse", "SpO2", "NBP", "etCO2", "awRR", "Tperi")
+LABEL_MATCH_QUORUM_RATIO = 0.7
+LABEL_SIMILARITY_THRESHOLD = 0.75
+LABEL_POSITION_TOLERANCE_PX = 40.0
 
 # Sadece raporu gruplarken bosluk birakmak icin (kozmetik - olcumu etkilemez),
 # ana projedeki main.py'nin ayni listesiyle tutarli.
@@ -301,6 +325,7 @@ def recognize_and_merge(pending, engine, char_dict, min_confidence, profiler):
     output, boxes, pairs, needed_indices, valid_box_indices, valid_crops = pending
 
     texts_by_box_idx = {}
+    confidences_by_box_idx = {}
     confident_indices = set()
     if valid_crops:
         rec_results = recognize_batched(engine, char_dict, valid_crops, profiler)
@@ -311,12 +336,24 @@ def recognize_and_merge(pending, engine, char_dict, min_confidence, profiler):
             # projedeki paddle_backend.py ile ayni yer/sira).
             text = clean_nbp_text(text)
             texts_by_box_idx[box_idx] = text
+            confidences_by_box_idx[box_idx] = conf
             if text and conf >= min_confidence:
                 confident_indices.add(box_idx)
 
     with profiler.measure("OCR Result Merge"):
         confident_pairs = [(l, v) for l, v in pairs if l in confident_indices and v in confident_indices]
         vitals = build_label_value_output(confident_pairs, texts_by_box_idx)
+
+        # screen_tracker.py'nin try_build_reference()'i icin - bu fonksiyonun
+        # KENDI donus degerini/davranisini degistirmez, sadece ek bir module-
+        # level yan etki (bkz. modulun ust docstring'indeki last_confident_
+        # pairs/last_confident_boxes notu).
+        global last_confident_pairs, last_confident_boxes
+        last_confident_pairs = confident_pairs
+        last_confident_boxes = {
+            idx: (boxes[idx].tolist(), texts_by_box_idx[idx], confidences_by_box_idx[idx])
+            for idx in confident_indices
+        }
 
         # NBP hicbir zaman geometrik bir label:value cifti olusturamiyor
         # (bkz. extract_nbp_reading'in docstring'i) - guven esigini gecmis
@@ -339,6 +376,149 @@ def recognize_and_merge(pending, engine, char_dict, min_confidence, profiler):
             )
 
     return output, vitals, list(texts_by_box_idx.values())
+
+
+def recognize_value_rois(engine, char_dict, min_confidence, profiler, raw_image, quads_by_key):
+    """screen_tracker.py'nin steady-state tracking hizli yolu icin: her
+    bilinen quad'i dogrudan raw_image'dan kirpar ve sabit-batch recognizer'la
+    tanir - detector cagrisi HIC yok. Returns {key: (text, confidence)},
+    guven min_confidence'in altinda olanlar disarida birakilir.
+    """
+    if not quads_by_key:
+        return {}
+    keys = list(quads_by_key.keys())
+    crops = [get_rotate_crop_image(raw_image, np.array(quads_by_key[key], dtype=np.float32)) for key in keys]
+    rec_results = recognize_batched(engine, char_dict, crops, profiler)
+    out = {}
+    for key, (text, conf) in zip(keys, rec_results):
+        text = clean_nbp_text(text)
+        if text and conf >= min_confidence:
+            out[key] = (text, conf)
+    return out
+
+
+def recognize_pending_labels_only(pending, engine, char_dict, min_confidence, profiler):
+    """screen_tracker.py'nin periyodik dogrulamasi icin: pending.pairs'in
+    SADECE label tarafindaki kutu indekslerini tanir - value ya da
+    passthrough tarafini ASLA - boylece bir dogrulama karesi hicbir zaman bir
+    value okumaz. Returns {label_box_idx: (text, confidence)}.
+    """
+    _output, _boxes, pairs, _needed_indices, valid_box_indices, valid_crops = pending
+    if not pairs:
+        return {}
+    label_indices = sorted({label_idx for label_idx, _value_idx in pairs})
+    position_by_idx = {idx: i for i, idx in enumerate(valid_box_indices)}
+    valid_label_indices = [idx for idx in label_indices if idx in position_by_idx]
+    if not valid_label_indices:
+        return {}
+    crops = [valid_crops[position_by_idx[idx]] for idx in valid_label_indices]
+    rec_results = recognize_batched(engine, char_dict, crops, profiler)
+    out = {}
+    for idx, (text, conf) in zip(valid_label_indices, rec_results):
+        text = clean_nbp_text(text)
+        if text and conf >= min_confidence:
+            out[idx] = (text, conf)
+    return out
+
+
+class _TrackingBackend:
+    """Bu modulun duz fonksiyonlarini (engine/char_dict/min_confidence
+    tabanli) screen_tracker.py'nin read_tracking_frame()'inin bekledigi kucuk
+    yuzeye (recognize_value_rois(raw_image, quads)) uyarlar - boylece
+    screen_tracker.py'nin kendisi ../pc_pipeline/ ile bu klasor arasinda hic
+    degismek zorunda kalmaz."""
+
+    def __init__(self, engine, char_dict, min_confidence, profiler):
+        self.engine = engine
+        self.char_dict = char_dict
+        self.min_confidence = min_confidence
+        self.profiler = profiler
+
+    def recognize_value_rois(self, raw_image, quads):
+        return recognize_value_rois(
+            self.engine, self.char_dict, self.min_confidence, self.profiler, raw_image, quads,
+        )
+
+
+def _decide_frame_kind(tracker_state, interval_sec):
+    """../pc_pipeline/app.py::_decide_frame_kind ile BIREBIR ayni mantik.
+    Returns (kind, tracking_reference) - "full" (bugunku degismemis tam
+    detect, tracker_state None ya da mode=="cold"), "tracking" (hizli
+    value-only okuma, detection yok), ya da "verify" (tam detect, ama
+    recognize sadece label'lari yeniden kontrol eder)."""
+    if tracker_state is None:
+        return "full", None
+    mode, reference, seconds_since_check = tracker_state.snapshot()
+    if mode == "tracking" and reference is not None:
+        if seconds_since_check >= interval_sec:
+            return "verify", None
+        return "tracking", reference
+    return "full", None
+
+
+def _maybe_build_reference(tracker_state, expected_labels, label_similarity_threshold):
+    """Her tam recognize_and_merge() sonrasi, tracking acikken cagrilir - bu
+    karenin last_confident_boxes/last_confident_pairs'i (modulun ust
+    docstring'i) screen_tracker'in referans-olusturma esigini karsiliyorsa
+    referansi kilitler. ../pc_pipeline/app.py::_maybe_build_reference ile
+    ayni mode=="cold" korumasina sahip (uretici tuketiciden bir kare onde
+    kostugu icin gec kalmis bir "full" kare, daha sonraki bir kare zaten
+    tracking'e donduyse referansi yanlislikla yeniden kilitleyebilir)."""
+    mode, _reference, _seconds_since_check = tracker_state.snapshot()
+    if mode != "cold":
+        return
+    reference = screen_tracker.try_build_reference(
+        last_confident_boxes, last_confident_pairs, expected_labels, label_similarity_threshold,
+    )
+    if reference is not None:
+        tracker_state.set_tracking(reference)
+
+
+def _recognize_tracking_frame(frame, reference, engine, char_dict, min_confidence, profiler):
+    """Consumer tarafi "tracking" turu icin: hizli value-only okuma, hic
+    detection yok. ../pc_pipeline/app.py::_recognize_tracking ile ayni."""
+    with profiler.measure("Value-Only Recognition"):
+        backend = _TrackingBackend(engine, char_dict, min_confidence, profiler)
+        vitals, ocr_results = screen_tracker.read_tracking_frame(backend, frame, reference)
+    output = frame.copy()
+    with profiler.measure("Visualization"):
+        for bbox, text, _confidence, _channel in ocr_results:
+            pts = np.array(bbox, dtype=np.int32)
+            cv2.polylines(output, [pts], True, (0, 255, 0), 2)
+            cv2.putText(
+                output, text, tuple(pts[0]),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 255), 1, cv2.LINE_AA,
+            )
+    return output, vitals
+
+
+def _recognize_verify_frame(
+    pending, tracker_state, engine, char_dict, min_confidence,
+    label_similarity_threshold, label_position_tolerance_px, label_match_quorum_ratio, profiler,
+):
+    """Consumer tarafi "verify" turu icin: sadece label-only recognition +
+    referansla karsilastirma. Value HICBIR ZAMAN yeniden okunmaz - bu
+    karenin gosterilecek vitals'i, caller'in (main()) hala tuttugu onceki
+    tracking karesinin vitals'i olarak kalir. ../pc_pipeline/app.py::
+    _recognize_verify ile ayni."""
+    with profiler.measure("Label Verification"):
+        with tracker_state.lock:
+            reference = tracker_state.reference
+        if reference is None:
+            # Onceki bir verify karesi ekrani zaten "degisti" olarak
+            # yargilamis (tracker_state.set_cold()) bu kuyruklanmis verify
+            # karesi buraya gelmeden - karsilastirilacak bir sey yok, no-op.
+            return pending.output
+        label_texts = recognize_pending_labels_only(pending, engine, char_dict, min_confidence, profiler)
+        unchanged = screen_tracker.verify_reference(
+            reference, pending, label_texts,
+            label_similarity_threshold, label_position_tolerance_px, label_match_quorum_ratio,
+        )
+    if unchanged:
+        tracker_state.reset_check_timer()
+    else:
+        tracker_state.set_cold()
+    return pending.output
 
 
 def process_frame(frame, engine, char_dict, active_channels, min_confidence, profiler):
@@ -381,6 +561,12 @@ def parse_args() -> argparse.Namespace:
              "cikista performans ozeti yazdirir. Verilmese bile 'Vitals: {...}' "
              "her karede yazdirilir - bu, profiling'den bagimsiz.",
     )
+    parser.add_argument(
+        "--no-screen-tracking", action="store_true",
+        help="OCR-based screen change detection/tracking'i kapat (guvenlik "
+             "kill-switch'i: her zaman tam-detection, her kare) - bkz. "
+             "screen_tracker.py.",
+    )
     return parser.parse_args()
 
 
@@ -405,12 +591,20 @@ def _put_or_stop(work_queue: "queue.Queue", item, stop_event: threading.Event) -
 
 
 def _detection_producer_loop(cap, engine, active_channels, active_channels_lock, profiler,
-                              pause_event, stop_event, work_queue):
+                              pause_event, stop_event, work_queue,
+                              tracker_state, screen_change_check_interval_sec):
     """Arka plan (uretici) thread'i: Frame Capture + detect_and_crop() (HSV +
     Detection + ROI Merge + Crop). recognize_and_merge() (Recognition + OCR
     Result Merge + Visualization) ana thread'de calisirken bu thread BIR
     SONRAKI karenin Detection'ini calistirabilir - kullanicinin istedigi
     pipeline parallelism tam olarak bu (bkz. modulun ust docstring'i).
+
+    2026-07-27: screen_tracker ile tracking acikken, her kare artik tam
+    detect_and_crop() calistirmiyor - _decide_frame_kind() bu karenin "full"
+    (tam detect), "tracking" (detection yok, sadece bilinen value ROI'leri),
+    ya da "verify" (tam detect, ama tuketici sadece label'lari yeniden
+    kontrol edecek) olduguna karar verir. ../pc_pipeline/app.py::_detection_
+    producer_loop ile BIREBIR ayni mantik.
 
     work_queue maxsize=1 (main()'de olusturulur) oldugu icin tuketici bir
     onceki kareyi bitirmeden bu thread ikinci bir kareyi kuyruklayamaz -
@@ -428,9 +622,14 @@ def _detection_producer_loop(cap, engine, active_channels, active_channels_lock,
             ok, frame = cap.read()
         if not ok:
             break
-        with active_channels_lock:
-            channels_snapshot = dict(active_channels)
-        pending = detect_and_crop(frame, engine, channels_snapshot, profiler)
+
+        kind, tracking_reference = _decide_frame_kind(tracker_state, screen_change_check_interval_sec)
+        if kind == "tracking":
+            pending = ("tracking", tracking_reference)
+        else:
+            with active_channels_lock:
+                channels_snapshot = dict(active_channels)
+            pending = (kind, detect_and_crop(frame, engine, channels_snapshot, profiler))
         profiler.end_frame()
         if not _put_or_stop(work_queue, (frame, pending), stop_event):
             return
@@ -446,6 +645,7 @@ def main() -> None:
     engine = build_engine(args.engine, args.det_model, args.rec_model, rec_batch_size=REC_BATCH_SIZE, core=args.core)
     active_channels = dict(ACTIVE_CHANNELS_DEFAULT)
     active_channels_lock = threading.Lock()
+    tracker_state = None if args.no_screen_tracking else screen_tracker.ScreenTrackerState()
 
     # Uretici (Detection) ve tuketici (Recognition) THREAD BASINA AYRI birer
     # FrameProfiler kullanir - ikisi de ayni nesneyi paylasirsa _current/
@@ -482,7 +682,8 @@ def main() -> None:
     producer = threading.Thread(
         target=_detection_producer_loop,
         args=(cap, engine, active_channels, active_channels_lock, producer_profiler,
-              pause_event, stop_event, work_queue),
+              pause_event, stop_event, work_queue,
+              tracker_state, SCREEN_CHANGE_CHECK_INTERVAL_SEC),
         daemon=True,
     )
     producer.start()
@@ -491,6 +692,12 @@ def main() -> None:
     frame_count = 0
     run_start = time.time()
     output = None
+    # "verify" kareleri value'lari yeniden okumaz - bu, ekranda gosterilecek/
+    # yazdirilacak vitals'in o kareler icin de son gecerli deger olarak
+    # kalmasini saglayan tek kalici degisken (../pc_pipeline/ tarafinda ayni
+    # rolu backend.last_vitals oynuyor; bu dosyada backend nesnesi olmadigi
+    # icin main()'in kendi yerel degiskeni bu rolu ustleniyor).
+    last_vitals = {}
 
     try:
         while True:
@@ -499,11 +706,28 @@ def main() -> None:
                 if item is _STOP:
                     print("Video bitti / kamera koptu.")
                     break
-                _frame, pending = item
+                frame, pending = item
+                kind, payload = pending
 
-                output, vitals, _recognized_texts = recognize_and_merge(
-                    pending, engine, char_dict, args.min_confidence, consumer_profiler,
-                )
+                if kind == "full":
+                    output, vitals, _recognized_texts = recognize_and_merge(
+                        payload, engine, char_dict, args.min_confidence, consumer_profiler,
+                    )
+                    last_vitals = vitals
+                    if tracker_state is not None:
+                        _maybe_build_reference(tracker_state, EXPECTED_LABELS, LABEL_SIMILARITY_THRESHOLD)
+                elif kind == "tracking":
+                    output, vitals = _recognize_tracking_frame(
+                        frame, payload, engine, char_dict, args.min_confidence, consumer_profiler,
+                    )
+                    last_vitals = vitals
+                else:  # "verify"
+                    output = _recognize_verify_frame(
+                        payload, tracker_state, engine, char_dict, args.min_confidence,
+                        LABEL_SIMILARITY_THRESHOLD, LABEL_POSITION_TOLERANCE_PX, LABEL_MATCH_QUORUM_RATIO,
+                        consumer_profiler,
+                    )
+
                 with consumer_profiler.measure("Visualization"):
                     now = time.time()
                     fps = 1.0 / max(now - prev_time, 1e-6)
@@ -514,8 +738,8 @@ def main() -> None:
                         writer.write(output)
                 consumer_profiler.end_frame()
                 frame_count += 1
-                if vitals:
-                    print(f"Vitals: {vitals}")
+                if last_vitals:
+                    print(f"Vitals: {last_vitals}")
             else:
                 if output is not None:
                     cv2.putText(output, "PAUSED", (10, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 255), 2, cv2.LINE_AA)

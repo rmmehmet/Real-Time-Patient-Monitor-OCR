@@ -17,8 +17,22 @@ label_summary()/draw_panel() and perf_visualize.py's load_perf_data()/
 draw_perf_panel() - run those three benchmark scripts first (or again, if
 the pipeline changed) to refresh their CSVs before re-running this script.
 
-Output: benchmark/full_benchmark_summary.png
+Output: benchmark/full_benchmark_summary.png (override via --output, e.g. to
+render a second dashboard for a different set of report CSVs - such as a
+screen-tracking-enabled run - without touching the baseline files/output).
+
+Usage:
+    python benchmark/full_benchmark_summary.py
+    python benchmark/full_benchmark_summary.py \
+        --value-report benchmark/value_report_tracking.csv \
+        --label-raw-report benchmark/label_report_raw_tracking.csv \
+        --label-canonical-report benchmark/label_report_canonical_tracking.csv \
+        --perf-report benchmark/perf_report_tracking.csv \
+        --perf-summary benchmark/perf_summary_tracking.csv \
+        --output benchmark/full_benchmark_summary_tracking.png \
+        --title "OCR Full Benchmark Summary (Screen Tracking)"
 """
+import argparse
 import os
 
 import matplotlib.pyplot as plt
@@ -31,13 +45,26 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sns.set_theme(style="white", font_scale=1.0)
 
 
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--value-report", default=os.path.join(HERE, "value_report.csv"))
+    parser.add_argument("--ground-truth", default=os.path.join(HERE, "ground_truth_manual.csv"))
+    parser.add_argument("--label-raw-report", default=os.path.join(HERE, "label_report_raw.csv"))
+    parser.add_argument("--label-canonical-report", default=os.path.join(HERE, "label_report_canonical.csv"))
+    parser.add_argument("--perf-report", default=os.path.join(HERE, "perf_report.csv"))
+    parser.add_argument("--perf-summary", default=os.path.join(HERE, "perf_summary.csv"))
+    parser.add_argument("--output", default=os.path.join(HERE, "full_benchmark_summary.png"))
+    parser.add_argument("--title", default="OCR Full Benchmark Summary (Accuracy + Performance)")
+    return parser.parse_args()
+
+
 def main() -> None:
-    value = value_summary(os.path.join(HERE, "value_report.csv"), os.path.join(HERE, "ground_truth_manual.csv"))
-    label_raw = label_summary(os.path.join(HERE, "label_report_raw.csv"), has_unknown=False)
-    label_canonical = label_summary(os.path.join(HERE, "label_report_canonical.csv"), has_unknown=True)
-    stage_df, perf_summary_row = load_perf_data(
-        os.path.join(HERE, "perf_report.csv"), os.path.join(HERE, "perf_summary.csv")
-    )
+    args = parse_args()
+
+    value = value_summary(args.value_report, args.ground_truth)
+    label_raw = label_summary(args.label_raw_report, has_unknown=False)
+    label_canonical = label_summary(args.label_canonical_report, has_unknown=True)
+    stage_df, perf_summary_row = load_perf_data(args.perf_report, args.perf_summary)
 
     # Row heights scale with how many table rows / bars each panel actually
     # draws, so the performance panel (one bar per thread-stage, typically
@@ -59,7 +86,7 @@ def main() -> None:
     draw_panel(fig, gs[2], label_canonical, "Mode 2: Canonical Label Accuracy")
     draw_perf_panel(fig, gs[3], stage_df, perf_summary_row, title="Performance Benchmark")
 
-    fig.suptitle("OCR Full Benchmark Summary (Accuracy + Performance)", fontsize=15, fontweight="bold")
+    fig.suptitle(args.title, fontsize=15, fontweight="bold")
     fig.tight_layout(rect=(0, 0, 1, 0.97))
     # tight_layout() only partially handles the mix of subgridspec'd heatmap
     # panels (accuracy) and a plain bar-chart axes (performance) - the
@@ -69,10 +96,9 @@ def main() -> None:
     # fixes that without depending on tight_layout getting the mixed axes right.
     fig.subplots_adjust(left=0.22)
 
-    out_path = os.path.join(HERE, "full_benchmark_summary.png")
-    fig.savefig(out_path, dpi=150)
+    fig.savefig(args.output, dpi=150)
     plt.close(fig)
-    print(f"Yazildi: {out_path}")
+    print(f"Yazildi: {args.output}")
 
 
 if __name__ == "__main__":

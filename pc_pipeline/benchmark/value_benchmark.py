@@ -41,6 +41,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--video", default=os.path.join(here, "..", "media", "MH Vitals.mp4"))
     parser.add_argument("--ground-truth", default=os.path.join(here, "ground_truth_manual.csv"))
     parser.add_argument("--report", default=os.path.join(here, "value_report.csv"))
+    parser.add_argument(
+        "--no-screen-tracking", action="store_true",
+        help="Disable OCR-based screen change detection (measures the always-full-detect baseline)",
+    )
     return parser.parse_args()
 
 
@@ -48,7 +52,9 @@ def main() -> None:
     args = parse_args()
 
     ground_truth = load_ground_truth(args.ground_truth)
-    predictions = run_ocr_per_second(args.video, VITAL_FIELDS)
+    predictions = run_ocr_per_second(
+        args.video, VITAL_FIELDS, screen_tracking_enabled=not args.no_screen_tracking
+    )
 
     rows, field_metrics, overall = compare_all(ground_truth, predictions, VITAL_FIELDS)
 

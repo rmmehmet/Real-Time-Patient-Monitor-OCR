@@ -7,27 +7,30 @@ benchmark_board.py'nin --output ile yazdigi detayli CSV'yi (sema: time_s,
 field, expected, predicted, status - bkz. benchmark_board.py) seaborn-stilinde
 bir ozet tabloya (PNG) donusturur.
 
-PC'nin visualize_results.py'sinden fark: burada label-bazli (raw/canonical)
-benchmark yok - benchmark_board.py/compare_utils.py sadece DEGER (value)
-dogrulugu olcuyor (dict anahtarlari zaten normalize edilmis alan adi - bkz.
-compare_utils.py'nin modul docstring'i), bu yuzden tek panel var: value
-benchmark. PC'deki label_raw/label_canonical panelleri kartta karsiligi
-olmadigi icin YOK.
+2026-07-27: label_summary() eklendi - artik label_benchmark_board.py'nin
+label_report_raw_board.csv/label_report_canonical_board.csv'sini de PC'nin
+visualize_results.py'siyle AYNI sekilde (2 ek panel: Mode 1 raw + Mode 2
+canonical) toplayabiliyor, main() da bunlari (verilmisse) kaydediyor - artik
+kartta da PC'deki gibi 3 benchmark (value + label raw/canonical +
+performans) var.
 
-OCR'i TEKRAR CALISTIRMAZ: sadece benchmark_board.py'nin ONCEDEN yazdigi CSV'yi
-(+ ground_truth.csv, sadece false-positive orani icin toplam saniye sayisini
-bilmek amaciyla) yeniden toplar. Once benchmark_board.py'yi --output ile
-calistir (ya da pipeline degistiyse yeniden calistir), sonra bu scripti calistir.
+OCR'i TEKRAR CALISTIRMAZ: sadece benchmark_board.py/label_benchmark_board.py'nin
+ONCEDEN yazdigi CSV'leri (+ ground_truth.csv, sadece false-positive orani icin
+toplam saniye sayisini bilmek amaciyla) yeniden toplar. Once o iki benchmark
+scriptini (kartta) calistir, CSV'leri PC/WSL'e kopyala, sonra bu scripti orada
+calistir.
 
 ONEMLI: matplotlib/pandas/seaborn gerektirir - bunlar genelde HEADLESS kartta
-degil, PC/WSL'de kurulu olur. Onerilen akis: benchmark_board.py --output'u
-kartta/WSL'de calistir, ciktigi CSV'yi (+ ground_truth.csv) PC'ye kopyala,
-bu scripti orada calistir.
+degil, PC/WSL'de kurulu olur. Onerilen akis: benchmark_board.py/label_
+benchmark_board.py'yi kartta calistir, ciktigi CSV'leri (+ ground_truth.csv)
+PC'ye kopyala, bu scripti orada calistir.
 
-value_summary()/draw_panel() disariya (alt cizgisiz) acik - full_benchmark_summary_board.py
-bu ayni aggregation/plotting mantigini tekrar kullanir.
+value_summary()/label_summary()/draw_panel() disariya (alt cizgisiz) acik -
+full_benchmark_summary_board.py bu ayni aggregation/plotting mantigini
+tekrar kullanir.
 
-Output: rk3576_deploy/value_benchmark_table_board.png
+Output (verilen raporlara gore): value_benchmark_table_board.png,
+label_raw_table_board.png, label_canonical_table_board.png
 """
 import argparse
 import os
@@ -95,6 +98,49 @@ def value_summary(report_path: str, ground_truth_path: str) -> pd.DataFrame:
     return pd.DataFrame(rows).set_index("Vital")
 
 
+def label_summary(report_path: str, has_unknown: bool) -> pd.DataFrame:
+    """../pc_pipeline/benchmark/visualize_results.py::label_summary ile
+    BIREBIR ayni - label_benchmark_board.py'nin raw/canonical CSV'sini alan
+    basina bir satira (+ OVERALL) indirger. Value raporunun aksine, buradaki
+    her satir total_expected'e katkida bulunur (bkz. label_metrics.compare_labels -
+    "her ikisi de bos" gibi bir durum yok)."""
+    df = pd.read_csv(report_path)
+
+    rows = []
+    for field in VITAL_FIELDS:
+        field_df = df[df["vital_name"] == field]
+        correct = (field_df["status"] == "Correct").sum()
+        wrong = (field_df["status"] == "Wrong").sum()
+        missing = (field_df["status"] == "Missing").sum()
+        unknown = (field_df["status"] == "Unknown").sum() if has_unknown else 0
+        total_expected = len(field_df)
+        row = {
+            "Vital": field,
+            "Expected": total_expected,
+            "Correct": correct,
+            "Wrong": wrong,
+            "Missing": missing,
+            "Accuracy": 100 * correct / total_expected if total_expected else 0.0,
+        }
+        if has_unknown:
+            row["Unknown"] = unknown
+        rows.append(row)
+
+    overall = {
+        "Vital": "OVERALL",
+        "Expected": sum(r["Expected"] for r in rows),
+        "Correct": sum(r["Correct"] for r in rows),
+        "Wrong": sum(r["Wrong"] for r in rows),
+        "Missing": sum(r["Missing"] for r in rows),
+    }
+    if has_unknown:
+        overall["Unknown"] = sum(r["Unknown"] for r in rows)
+    overall["Accuracy"] = 100 * overall["Correct"] / overall["Expected"] if overall["Expected"] else 0.0
+    rows.append(overall)
+
+    return pd.DataFrame(rows).set_index("Vital")
+
+
 def _count_columns(summary: pd.DataFrame) -> list:
     return [c for c in summary.columns if not c.endswith("Rate") and c != "Accuracy"]
 
@@ -147,6 +193,16 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--report", default=os.path.join(HERE, "value_report_board.csv"))
     parser.add_argument("--ground-truth", default=os.path.join(HERE, "ground_truth.csv"))
     parser.add_argument("--output", default=os.path.join(HERE, "value_benchmark_table_board.png"))
+    parser.add_argument(
+        "--label-raw-report", default=None,
+        help="Verilirse label_benchmark_board.py'nin raw CSV'sini de ayri bir PNG olarak kaydeder",
+    )
+    parser.add_argument("--label-raw-output", default=os.path.join(HERE, "label_raw_table_board.png"))
+    parser.add_argument(
+        "--label-canonical-report", default=None,
+        help="Verilirse label_benchmark_board.py'nin canonical CSV'sini de ayri bir PNG olarak kaydeder",
+    )
+    parser.add_argument("--label-canonical-output", default=os.path.join(HERE, "label_canonical_table_board.png"))
     return parser.parse_args()
 
 
@@ -154,6 +210,14 @@ def main() -> None:
     args = parse_args()
     value_df = value_summary(args.report, args.ground_truth)
     _save_single(value_df, "RK3576 Value Benchmark", args.output)
+
+    if args.label_raw_report:
+        label_raw_df = label_summary(args.label_raw_report, has_unknown=False)
+        _save_single(label_raw_df, "RK3576 Mode 1: Raw OCR Label Accuracy", args.label_raw_output)
+
+    if args.label_canonical_report:
+        label_canonical_df = label_summary(args.label_canonical_report, has_unknown=True)
+        _save_single(label_canonical_df, "RK3576 Mode 2: Canonical Label Accuracy", args.label_canonical_output)
 
 
 if __name__ == "__main__":

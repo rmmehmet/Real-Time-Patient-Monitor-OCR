@@ -31,6 +31,19 @@ KULLANIM (GERCEK RK3576 KARTINDA):
 
 --video verilmezse bu klasordeki "MH Vitals.mp4" kullanilir (ground_truth.csv
 ile ayni video - kartta da mevcut, bkz. README.md).
+
+2026-07-27: screen-tracking-aware rewrite. screen_tracker.py STATEFUL -
+tracking modunun devreye girip girmedigi, ne zamandir tracking'te oldugu
+tamamen ONCEKI HER karenin gecmisine bagli. Eski surum (saniyede bir,
+cap.set(POS_FRAMES,...) ile dogrudan o saniyeye ATLAYAN) her ornegi izole
+isliyordu - tracking kapaliyken sorun degildi (her kare zaten ayni tam-detect
+yolunu izliyordu), ama tracking acikken bu izolasyon sistemin hicbir zaman
+"tracking" moduna gececek gecmisi biriktirememesi demek - yani --no-screen-
+tracking verilmemis olsa bile ESKI davranisi (her zaman tam-detect) sessizce
+olcerdi. Sirali/tracking-aware kare dongusu artik ocr_runner_board.py'de -
+label_benchmark_board.py ile AYNI ornekleme mantigini paylasir (bkz. o
+dosyanin ust docstring'i, ../pc_pipeline/benchmark/ocr_runner.py'nin ayni
+gerekcesi).
 """
 import argparse
 import csv
@@ -39,12 +52,10 @@ import warnings
 
 warnings.filterwarnings("ignore")
 
-import cv2
-
 from compare_utils import compare_frame, load_ground_truth, summarize
 from engines import build_engine
-from infer_hsv_onnx_video import ACTIVE_CHANNELS_DEFAULT, MIN_CONFIDENCE_DEFAULT, REC_BATCH_SIZE, load_char_dict, process_frame
-from profiler import FrameProfiler
+from infer_hsv_onnx_video import MIN_CONFIDENCE_DEFAULT, REC_BATCH_SIZE, load_char_dict
+from ocr_runner_board import run_raw_vitals_per_second
 
 
 def parse_args() -> argparse.Namespace:
@@ -62,6 +73,10 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--min-confidence", type=float, default=MIN_CONFIDENCE_DEFAULT)
     parser.add_argument("--output", default=None, help="Detayli kare-kare karsilastirma CSV'si (opsiyonel)")
+    parser.add_argument(
+        "--no-screen-tracking", action="store_true",
+        help="OCR-based screen change detection/tracking'i kapat (her zaman tam-detect baseline'ini olcer)",
+    )
     return parser.parse_args()
 
 
@@ -71,51 +86,33 @@ def main() -> None:
     char_dict = load_char_dict(args.char_dict)
     engine = build_engine(args.engine, args.det_model, args.rec_model, rec_batch_size=REC_BATCH_SIZE, core=args.core)
 
-    # per-frame raporu basmayan sessiz bir profiler - benchmark_pc.py ile
-    # tutarli olsun diye burada da profiling'in kendisi degil, sadece
-    # process_frame()'in calisip calismadigi onemli.
-    profiler = FrameProfiler(print_every_n_frames=10 ** 9)
-
-    cap = cv2.VideoCapture(args.video)
-    if not cap.isOpened():
-        raise RuntimeError(f"Video acilamadi: {args.video}")
-    fps = cap.get(cv2.CAP_PROP_FPS)
-
-    active_channels = dict(ACTIVE_CHANNELS_DEFAULT)
+    try:
+        raw_vitals_by_second = run_raw_vitals_per_second(
+            args.video, engine, char_dict, args.min_confidence,
+            screen_tracking_enabled=not args.no_screen_tracking,
+        )
+    finally:
+        engine.close()
 
     all_results = {}
     detail_rows = []
-    try:
-        for t in sorted(ground_truth.keys()):
-            frame_idx = int(round(t * fps))
-            cap.set(cv2.CAP_PROP_POS_FRAMES, frame_idx)
-            ok, frame = cap.read()
-            if not ok:
-                print(f"t={t}s: kare okunamadi (video sonu?), atlaniyor.")
-                continue
+    for t in sorted(ground_truth.keys()):
+        vitals = raw_vitals_by_second.get(t, {})
+        frame_result = compare_frame(vitals, ground_truth[t])
+        all_results[t] = frame_result
 
-            _output, vitals, _recognized_texts = process_frame(
-                frame, engine, char_dict, active_channels, args.min_confidence, profiler,
-            )
+        for field, outcome in frame_result.items():
+            detail_rows.append({
+                "time_s": t, "field": field,
+                "expected": outcome["expected"], "predicted": outcome["predicted"],
+                "status": outcome["status"],
+            })
 
-            frame_result = compare_frame(vitals, ground_truth[t])
-            all_results[t] = frame_result
-
-            for field, outcome in frame_result.items():
-                detail_rows.append({
-                    "time_s": t, "field": field,
-                    "expected": outcome["expected"], "predicted": outcome["predicted"],
-                    "status": outcome["status"],
-                })
-
-            if frame_result:
-                print(f"t={t:>4}s | " + " | ".join(
-                    f"{field}: {outcome['predicted']!r} ({outcome['status']}, beklenen={outcome['expected']!r})"
-                    for field, outcome in frame_result.items()
-                ))
-    finally:
-        cap.release()
-        engine.close()
+        if frame_result:
+            print(f"t={t:>4}s | " + " | ".join(
+                f"{field}: {outcome['predicted']!r} ({outcome['status']}, beklenen={outcome['expected']!r})"
+                for field, outcome in frame_result.items()
+            ))
 
     summarize(all_results)
 

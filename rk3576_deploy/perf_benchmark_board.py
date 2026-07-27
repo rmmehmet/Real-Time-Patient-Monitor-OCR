@@ -62,9 +62,13 @@ warnings.filterwarnings("ignore")
 
 import cv2
 
+import screen_tracker
 from engines import build_engine
 from infer_hsv_onnx_video import (
-    ACTIVE_CHANNELS_DEFAULT, MIN_CONFIDENCE_DEFAULT, REC_BATCH_SIZE,
+    ACTIVE_CHANNELS_DEFAULT, EXPECTED_LABELS, LABEL_MATCH_QUORUM_RATIO,
+    LABEL_POSITION_TOLERANCE_PX, LABEL_SIMILARITY_THRESHOLD, MIN_CONFIDENCE_DEFAULT,
+    REC_BATCH_SIZE, SCREEN_CHANGE_CHECK_INTERVAL_SEC,
+    _decide_frame_kind, _maybe_build_reference, _recognize_tracking_frame, _recognize_verify_frame,
     detect_and_crop, load_char_dict, recognize_and_merge,
 )
 from profiler import FrameProfiler
@@ -72,11 +76,17 @@ from profiler import FrameProfiler
 _STOP = object()
 
 
-def _detection_producer_loop(cap, engine, active_channels, process_every_n_frames, profiler, work_queue):
+def _detection_producer_loop(
+    cap, engine, active_channels, process_every_n_frames, profiler, work_queue,
+    tracker_state, screen_change_check_interval_sec,
+):
     """PC'deki perf_benchmark.py::_detection_producer_loop ile ayni sekilde
     sadelestirilmis main()::_detection_producer_loop - pause/stop_event/
     active_channels_lock yok (bu sabit uzunluklu, headless bir toplu kosum,
-    'q'/duraklatma ile kesilebilen interaktif bir oturum degil)."""
+    'q'/duraklatma ile kesilebilen interaktif bir oturum degil).
+
+    2026-07-27: main()'in kendi _decide_frame_kind()'iyla ayni 3 yollu
+    dispatch (bkz. infer_hsv_onnx_video.py'nin ust docstring'i)."""
     frame_index = 0
     while True:
         with profiler.measure("Frame Capture"):
@@ -86,19 +96,27 @@ def _detection_producer_loop(cap, engine, active_channels, process_every_n_frame
         frame_index += 1
 
         if frame_index % process_every_n_frames == 0:
-            pending = detect_and_crop(frame, engine, active_channels, profiler)
+            kind, tracking_reference = _decide_frame_kind(tracker_state, screen_change_check_interval_sec)
+            if kind == "tracking":
+                pending = ("tracking", tracking_reference)
+            else:
+                pending = (kind, detect_and_crop(frame, engine, active_channels, profiler))
         else:
             pending = None
         profiler.end_frame()
-        work_queue.put(pending)
+        work_queue.put((frame, pending))
     work_queue.put(_STOP)
 
 
-def _run(video_path: str, engine, char_dict: list, min_confidence: float, process_every_n_frames: int):
+def _run(
+    video_path: str, engine, char_dict: list, min_confidence: float, process_every_n_frames: int,
+    screen_tracking_enabled: bool = True,
+):
     producer_profiler = FrameProfiler(print_every_n_frames=10 ** 9)
     consumer_profiler = FrameProfiler(print_every_n_frames=10 ** 9)
 
     active_channels = dict(ACTIVE_CHANNELS_DEFAULT)
+    tracker_state = screen_tracker.ScreenTrackerState() if screen_tracking_enabled else None
 
     cap = cv2.VideoCapture(video_path)
     if not cap.isOpened():
@@ -107,7 +125,8 @@ def _run(video_path: str, engine, char_dict: list, min_confidence: float, proces
     work_queue = queue.Queue(maxsize=1)
     producer = threading.Thread(
         target=_detection_producer_loop,
-        args=(cap, engine, active_channels, process_every_n_frames, producer_profiler, work_queue),
+        args=(cap, engine, active_channels, process_every_n_frames, producer_profiler, work_queue,
+              tracker_state, SCREEN_CHANGE_CHECK_INTERVAL_SEC),
         daemon=True,
     )
 
@@ -116,11 +135,24 @@ def _run(video_path: str, engine, char_dict: list, min_confidence: float, proces
     producer.start()
     try:
         while True:
-            pending = work_queue.get()
-            if pending is _STOP:
+            item = work_queue.get()
+            if item is _STOP:
                 break
+            frame, pending = item
             if pending is not None:
-                recognize_and_merge(pending, engine, char_dict, min_confidence, consumer_profiler)
+                kind, payload = pending
+                if kind == "full":
+                    recognize_and_merge(payload, engine, char_dict, min_confidence, consumer_profiler)
+                    if tracker_state is not None:
+                        _maybe_build_reference(tracker_state, EXPECTED_LABELS, LABEL_SIMILARITY_THRESHOLD)
+                elif kind == "tracking":
+                    _recognize_tracking_frame(frame, payload, engine, char_dict, min_confidence, consumer_profiler)
+                else:  # "verify"
+                    _recognize_verify_frame(
+                        payload, tracker_state, engine, char_dict, min_confidence,
+                        LABEL_SIMILARITY_THRESHOLD, LABEL_POSITION_TOLERANCE_PX, LABEL_MATCH_QUORUM_RATIO,
+                        consumer_profiler,
+                    )
             consumer_profiler.end_frame()
             frame_count += 1
     finally:
@@ -190,6 +222,10 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--report", default=os.path.join(here, "perf_report_board.csv"))
     parser.add_argument("--summary", default=os.path.join(here, "perf_summary_board.csv"))
+    parser.add_argument(
+        "--no-screen-tracking", action="store_true",
+        help="OCR-based screen change detection/tracking'i kapat (her zaman tam-detect baseline'ini olcer)",
+    )
     return parser.parse_args()
 
 
@@ -201,6 +237,7 @@ def main() -> None:
     try:
         frame_count, elapsed, producer_profiler, consumer_profiler = _run(
             args.video, engine, char_dict, args.min_confidence, args.every_n,
+            screen_tracking_enabled=not args.no_screen_tracking,
         )
     finally:
         engine.close()
