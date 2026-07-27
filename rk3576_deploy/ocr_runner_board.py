@@ -29,6 +29,9 @@ kullanir, OCR'i etiket icin YENIDEN calistirmaz - PC tarafinda da ayni
 karakteristik gozlemlendi (label dogrulugu tracking'te epey yukseliyor,
 cunku artik her karede yeniden tahmin edilmiyor).
 """
+import sys
+import time
+
 import cv2
 
 import screen_tracker
@@ -58,6 +61,8 @@ def _iter_raw_vitals(video_path, engine, char_dict, min_confidence, screen_track
     last_vitals = {}
     next_t = 0
     frame_index = -1  # bu turda okunan karenin 0-tabanli indeksi
+    run_start = time.time()
+    last_heartbeat = run_start
     try:
         while next_t <= duration_s:
             ok, frame = cap.read()
@@ -92,6 +97,22 @@ def _iter_raw_vitals(video_path, engine, char_dict, min_confidence, screen_track
                 yield next_t, dict(last_vitals)
                 next_t += 1
                 target_frame_idx = int(round(next_t * fps)) if fps else 0
+
+            # Bu dongu (benchmark_board.py/label_benchmark_board.py) tum
+            # videoyu once SESSIZCE isleyip sonra hepsini tek seferde
+            # karsilastirir/basar - kullaniciya "hala calisiyor mu, takildi
+            # mi" belirsizligi yasatmamak icin her ~10 saniyede bir ilerleme
+            # satiri (kare/toplam, gecen sure, anlik FPS) stderr'e yazilir.
+            now = time.time()
+            if now - last_heartbeat >= 10.0:
+                elapsed = now - run_start
+                current_fps = (frame_index + 1) / elapsed if elapsed > 0 else 0.0
+                print(
+                    f"  ... islendi: {frame_index + 1}/{total_frames} kare "
+                    f"(t={next_t}/{duration_s}s), {elapsed:.0f}s gecti, ~{current_fps:.1f} FPS",
+                    file=sys.stderr, flush=True,
+                )
+                last_heartbeat = now
     finally:
         cap.release()
 
