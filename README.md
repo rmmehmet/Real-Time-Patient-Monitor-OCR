@@ -6,7 +6,10 @@ patient monitor's screen from a live video feed. Text is isolated using HSV colo
 OCR model only ever "sees" colored digits and labels — not ECG/Pleth/CO2 waveforms, grid lines, or
 other on-screen chrome. A second stage then pairs each parameter's label with its value (e.g. "HR"
 with its "78") so only the handful of boxes that are genuinely a label+value pair ever reach the
-recognition model, and returns a clean `{label: value}` reading.
+recognition model, and returns a clean `{label: value}` reading. On top of that, once a frame's
+layout is read cleanly once, an OCR-based tracking layer (see below) skips full detection on most
+subsequent frames entirely — a patient monitor's layout is static for long stretches, so re-running
+full detection every single frame is wasted work.
 
 The pipeline runs unmodified on two targets:
 
@@ -15,6 +18,12 @@ The pipeline runs unmodified on two targets:
 | PC / development machine    | PaddleOCR  | GPU or CPU, used for iterating on the HSV thresholds and pipeline logic |
 | Rockchip RK3576 (headless SBC) | RKNN (NPU) | Deployed via `rk3576_deploy/`, converted from PaddleOCR through ONNX → RKNN |
 
+The PC/PaddleOCR side is fully self-contained under **`pc_pipeline/`** — run it as
+`python pc_pipeline/main.py`, not as an installed package (it relies on Python auto-adding its own
+directory to `sys.path`, so its bare `from config import ...`-style imports resolve against its
+siblings). `rk3576_deploy/` is a separate, independent reimplementation of the same pipeline for the
+RK3576/RKNN target — see "RK3576 deployment" below.
+
 ---
 
 ## How it works
@@ -22,40 +31,42 @@ The pipeline runs unmodified on two targets:
 ```
 video_source.VideoSource  -->  color_masks.build_all_masks / build_combined_mask
                            -->  ocr_backend.OCRBackend.infer()
-                                    -->  text_detector          (every processed frame)
+                                    -->  text_detector          (full-detect / verify passes only)
                                     -->  roi_merge.prepare_ocr_rois   (color group -> label/value split -> nearest-neighbor pairing)
-                                    -->  text_recognizer         (only the matched label+value boxes)
+                                    -->  text_recognizer         (matched label+value boxes, or just the known value ROIs in tracking mode)
                            -->  annotate.annotate_frame / draw_status_overlay
 ```
 
 1. **Capture** — a frame is pulled from a video file, camera index, or RTSP stream
-   (`video_source.py`).
+   (`pc_pipeline/video_source.py`).
 2. **Color masking** — the frame is converted to HSV and an `inRange` mask is built per active
-   color channel (`color_masks.py`): **green, yellow, white, red**. Each channel isolates one
-   on-screen text color as a single-channel binary mask.
+   color channel (`pc_pipeline/color_masks.py`): **green, yellow, white, red**. Each channel
+   isolates one on-screen text color as a single-channel binary mask.
 3. **Mask combine** — instead of running detection once per channel, all active per-channel masks
    are OR-combined into one binary mask, then colorized against the original frame **once**. This
-   is the core performance optimization: detection runs **once per frame**, not once per color.
-4. **Detection — runs every processed frame, no skipping/tracking.** The combined image goes into
-   `PaddleOCRBackend.infer()`, which calls PaddleOCR's `text_detector` directly (see below) to get
-   every box the neural DB detector finds — typically ~50-60 boxes on a busy monitor screen (real
-   values, their labels, alarm limits, waveform-shaped noise, footer buttons, the title bar, etc.).
-   There is no frame-to-frame caching, ROI reuse, or temporal tracking anywhere in this pipeline —
-   `--every-n N` (see CLI flags) only controls how many frames get processed *at all*; any frame
-   that *is* processed runs full detection from scratch on that frame alone.
-5. **ROI Merge — cuts detection's ~60 boxes down to the ~10-16 worth recognizing** (`roi_merge.py`,
-   see "Label/value matching" below for the full algorithm).
+   is a core performance optimization: detection runs **once per frame** (when it runs at all — see
+   "OCR-based screen tracking" below), not once per color.
+4. **Detection.** The combined image goes into `PaddleOCRBackend`, which calls PaddleOCR's
+   `text_detector` directly (see below) to get every box the neural DB detector finds — typically
+   ~50-60 boxes on a busy monitor screen (real values, their labels, alarm limits, waveform-shaped
+   noise, footer buttons, the title bar, etc.). Once screen tracking has locked onto a stable
+   layout, most frames skip this step entirely (see below) — only the very first frame and periodic
+   re-verification passes run it.
+5. **ROI Merge — cuts detection's ~60 boxes down to the ~10-16 worth recognizing**
+   (`pc_pipeline/roi_merge/`, see "Label/value matching" below for the full algorithm).
 6. **Recognition** — only the matched label+value boxes are cropped and run through PaddleOCR's
-   `text_recognizer`. `infer()` returns the same `List[(bbox, text, confidence)]` shape as before
-   (so the video overlay is unaffected), plus stores the clean `{label_text: value_text}` reading
-   separately as `backend.last_vitals`. `det_db_unclip_ratio` (3.0, up from PaddleOCR's default 1.5 -
-   see `ocr_backend/paddle_backend.py`) pads every detected box with extra margin before that crop:
-   the detector's own box regression is otherwise unstable frame-to-frame even on perfectly static
-   text (confirmed on real footage - the same pixels, same HSV mask, yet the box's left edge drifts
-   by several pixels between frames, some of which clip a thin glyph like "H"'s left stroke clean
-   off and get recognized as "1R"/"IR" instead of "HR"). Measured on this footage: raises "HR"
-   read-accuracy from ~57% to ~92-96% with no new false box merges; pushing it much past ~4.0 starts
-   bleeding in stray neighboring pixels instead.
+   `text_recognizer` (or, in steady-state tracking mode, just the value ROIs already known from the
+   locked reference — no detection or ROI-merge step at all). `infer()`/the tracking fast-path both
+   return the same `List[(bbox, text, confidence, channel)]` shape (so the video overlay is
+   unaffected either way), plus store the clean `{label_text: value_text}` reading separately as
+   `backend.last_vitals`. `det_db_unclip_ratio` (3.0, up from PaddleOCR's default 1.5 — see
+   `pc_pipeline/ocr_backend/paddle_backend.py`) pads every detected box with extra margin before
+   that crop: the detector's own box regression is otherwise unstable frame-to-frame even on
+   perfectly static text (confirmed on real footage — the same pixels, same HSV mask, yet the box's
+   left edge drifts by several pixels between frames, some of which clip a thin glyph like "H"'s
+   left stroke clean off and get recognized as "1R"/"IR" instead of "HR"). Measured on this footage:
+   raises "HR" read-accuracy from ~57% to ~92-96% with no new false box merges; pushing it much past
+   ~4.0 starts bleeding in stray neighboring pixels instead.
 7. **Annotate** — detected boxes are colored back according to which channel they fall in
    (`classify_channel`, majority-vote over the box's whole region) and drawn on the original frame,
    along with an FPS/pause/active-channel status overlay.
@@ -65,10 +76,56 @@ The backend is fully pluggable behind the `OCRBackend` ABC — `pipeline.py`, `c
 
 ---
 
+## OCR-based screen tracking (steady-state optimization)
+
+`pc_pipeline/screen_tracker.py` (design doc:
+`docs/superpowers/specs/2026-07-27-screen-change-detection-design.md`) is what actually lets the
+pipeline skip full detection on most frames. An earlier attempt at detecting screen changes via
+raw pixel/frame diffing was unreliable — waveforms, numeric values, and animations change
+constantly even when the monitor's layout hasn't, so pixel diffing produced constant false
+positives. This instead tracks layout **structurally**, via OCR itself: it compares the *set and
+position* of recognized labels against a reference, never raw pixels.
+
+`pc_pipeline/app.py`'s producer/consumer loop runs one of three modes per frame, decided by
+`screen_tracker.ScreenTrackerState`:
+
+1. **Cold (full pipeline)** — today's full detect → ROI merge → recognize, unchanged. Used before
+   any reference exists, and immediately after a detected screen change. Once every label in
+   `config.expected_labels` is read confidently in a single frame (as a genuine geometric
+   label+value pair, or via NBP's special-cased sys/mean boxes), a `ScreenReference` is built and
+   locked in — each tracked label's `label_box` (for future position-matching) and `value_box`
+   (padded proportionally to its own width, so a value growing a digit — `"98"` → `"102"` — doesn't
+   get clipped by a stale, unpadded quad).
+2. **Tracking (fast value-only read)** — the steady state once a reference exists: crop and
+   recognize *only* the reference's known value ROIs directly from the raw frame. No detection call,
+   no ROI merge, at all.
+3. **Periodic verification** — every `config.screen_change_check_interval_sec` (5.0s default),
+   instead of a tracking-mode frame, run full detection + a *label-only* recognition pass (never
+   re-reading values), and fuzzy-match (Levenshtein similarity, tolerant of misreads like `SpO2` →
+   `SP02`) each reference label's identity and on-screen position against what was just detected. If
+   at least `label_match_quorum_ratio` (0.7 default) of the reference's labels still match within
+   `label_position_tolerance_px` (40px default), the layout is judged unchanged and tracking
+   continues uninterrupted; otherwise the reference is dropped and the very next frame goes back to
+   cold/full-detect to rebuild it against whatever's on screen now.
+
+This is a real, measured win, not just fewer detection calls in theory:
+`benchmark/perf_benchmark.py` on the same 9289-frame sample video went from **10.92 FPS** (baseline,
+full detect every frame) to **23.7 FPS** (tracking enabled) — see
+`benchmark/perf_summary.csv`/`perf_summary_tracking.csv`, and
+`benchmark/compare_baseline_vs_tracking.py` for the accuracy-vs-baseline comparison dashboard
+(`benchmark_comparison_baseline_vs_tracking.png`).
+
+Set `config.screen_tracking_enabled = False` (or run with `--no-screen-tracking`) to fall back to
+always-full-detect — a safety kill-switch, and the easiest way to isolate whether a pairing/accuracy
+issue is coming from the tracking layer or from ROI Merge itself.
+
+---
+
 ## Color detection: how a pixel becomes "green" / "yellow" / "white" / "red"
 
-`color_masks.py` holds the HSV `inRange` bounds for all 4 channels, sampled directly off real
-monitor footage with `hsv-find.py` (click a pixel, it prints ready-to-use `lower_hsv`/`upper_hsv`):
+`pc_pipeline/color_masks.py` holds the HSV `inRange` bounds for all 4 channels, sampled directly
+off real monitor footage with `hsv-find.py` (click a pixel, it prints ready-to-use
+`lower_hsv`/`upper_hsv`):
 
 | Channel | Bounds (HSV) | Notes |
 |---|---|---|
@@ -95,30 +152,33 @@ the corresponding `*_LOW`/`*_HIGH` arrays.
 
 ## Label/value matching — how "HR" and "78" become `{"HR": "78"}`
 
-This is `roi_merge.py`, and it runs strictly between detection and recognition — it does not touch
-the HSV masks, the detector, or the recognizer. It exists purely to decide which of the detector's
-~50-60 boxes are worth recognizing at all.
+This is `pc_pipeline/roi_merge/` (`regions.py`, `clustering.py`, `classification.py`,
+`matching.py`, `core.py`, `text_cleanup.py`, re-exported as one public API via `__init__.py`), and
+it runs strictly between detection and recognition — it does not touch the HSV masks, the detector,
+or the recognizer. It exists purely to decide which of the detector's ~50-60 boxes are worth
+recognizing at all (only relevant to "cold"/"verify" frames — see "OCR-based screen tracking"
+above; tracking-mode frames skip this whole module and detection along with it).
 
 ```
 detector boxes (~60)
       |
       v
-group_rois_by_color()        color-isolated groups (green/yellow/white/red never mix)
+group_rois_by_color()        color-isolated groups (green/yellow/white/red never mix)      [regions.py]
       |
       v
-_cluster_by_proximity()      per color group: split into spatially-separate field clusters
+_cluster_by_proximity()      per color group: split into spatially-separate field clusters  [clustering.py]
       |
       v
-classify_value_label_rois()  per cluster: value candidates vs label candidates, by area
+classify_value_label_rois()  per cluster: value candidates vs label candidates, by area      [classification.py]
       |
       v
-match_labels_with_values()   nearest-neighbor, one label <-> one value, greedy + distance-capped
+match_labels_with_values()   nearest-neighbor, one label <-> one value, greedy + distance-capped [matching.py]
       |
       v
-prepare_ocr_rois()            flat list of (label_index, value_index) pairs
+prepare_ocr_rois()            flat list of (label_index, value_index) pairs                  [core.py]
       |
       v
-only matched pairs -> cropped -> text_recognizer -> {label_text: value_text}
+only matched pairs -> cropped -> text_recognizer -> {label_text: value_text}                [text_cleanup.py]
 ```
 
 1. **`group_rois_by_color`** — computes `x, y, width, height, area, center_x, center_y` for every
@@ -161,98 +221,112 @@ only matched pairs -> cropped -> text_recognizer -> {label_text: value_text}
 
 5. **`prepare_ocr_rois`** glues the four steps together per color group/cluster and returns
    `(label_index, value_index)` pairs. Only boxes appearing in a pair get cropped and recognized —
-   in `ocr_backend/paddle_backend.py`, which calls `text_detector`/`text_recognizer` directly
-   instead of PaddleOCR's single `ocr()` call, specifically so there's a place to intercept boxes
-   between detection and recognition. A pair only makes it into the final `{label: value}` reading
-   if *both* its label and its value clear PaddleOCR's own confidence threshold (`drop_score`) —
-   same bar the visual overlay already applies.
+   in `pc_pipeline/ocr_backend/paddle_backend.py`, which calls `text_detector`/`text_recognizer`
+   directly instead of PaddleOCR's single `ocr()` call, specifically so there's a place to intercept
+   boxes between detection and recognition. A pair only makes it into the final `{label: value}`
+   reading if *both* its label and its value clear PaddleOCR's own confidence threshold
+   (`drop_score`) — same bar the visual overlay already applies.
 
-**Additional cleanup layered on top of the five steps above**, all in `roi_merge.py`:
+**Additional cleanup layered on top of the five steps above**, all in `roi_merge/`:
 
-- **`EXCLUDED_REGIONS`** — static (x1,y1,x2,y2) rectangles, tuned to this monitor layout exactly
-  like the HSV bounds above, dropped before color classification even runs. Currently covers:
-  `imCO2`'s label (its actual reading renders in a desaturated gray no active HSV channel covers,
-  so the label box can never find a same-color value to pair with — it only ever passed through as
-  its own frozen-looking static text, and being the box nearest awRR's real value risked winning
-  that pairing instead of "awRR"), the bottom button bar, the `Pleth`/`1mV` waveform channel labels,
-  intermittent alarm-limit header text, and the NBP block's historical (non-current) auto-BP rows.
-  Confirmed on real footage: this alone cut typical per-frame recognized-box count from ~28-34 down
-  to ~9-19, closer to the "~10 boxes actually worth reading" this module's docstring always promised.
-- **`_tight_bbox_for_color`** — re-derives a classified box's geometry from just its own winning
-  color's mask pixels inside the detector's box, instead of trusting the detector's box extent
-  as-is, and writes the corrected quad back into the detector's own box list (so the later
+- **`EXCLUDED_REGIONS`** (`regions.py`) — static (x1,y1,x2,y2) rectangles, tuned to this monitor
+  layout exactly like the HSV bounds above, dropped before color classification even runs. Currently
+  covers: `imCO2`'s label (its actual reading renders in a desaturated gray no active HSV channel
+  covers, so the label box can never find a same-color value to pair with — it only ever passed
+  through as its own frozen-looking static text, and being the box nearest awRR's real value risked
+  winning that pairing instead of "awRR"), the bottom button bar, the `Pleth`/`1mV` waveform channel
+  labels, intermittent alarm-limit header text, and the NBP block's historical (non-current) auto-BP
+  rows. Confirmed on real footage: this alone cut typical per-frame recognized-box count from ~28-34
+  down to ~9-19, closer to the "~10 boxes actually worth reading" this module always promised.
+- **`_tight_bbox_for_color`** (`regions.py`) — re-derives a classified box's geometry from just its
+  own winning color's mask pixels inside the detector's box, instead of trusting the detector's box
+  extent as-is, and writes the corrected quad back into the detector's own box list (so the later
   recognition crop benefits too). The detector occasionally fuses two adjacent same-row fields at a
   large font size into one box even when they're different colors — confirmed on real footage:
   `awRR`'s white "16" value box sometimes also swallowed `Pulse`'s yellow value right next to it,
   producing a garbled single reading like `"104 16"`. Tightening to just the white pixels recovers a
   clean `"16"`.
-- **`_normalize_label_text`** — strips a stray leading punctuation character recognition sometimes
-  prepends to a label only (never the value): confirmed on real footage, `etCO2`'s label reads as
-  `"-etCO"`/`"-etCO2"` and `awRR`'s as `'"awRR'` just as often as the clean version — a tiny stray
-  pixel just left of the label occasionally falls inside the box after the unclip padding above and
-  gets read as a leading `-`/`"`/space.
-- **`clean_nbp_text` / `extract_nbp_reading`** — NBP is a special case: its current reading renders
-  as `"Sys.141/85"` with no gap between the label and the digits, so there's no second box for the
-  five-step algorithm above to ever split it into a (label, value) pair from in the first place, and
-  its own header box (`"NBP Auto 1 min <timestamp>"`) is one long fused string that occasionally
-  swallows extra timestamp/history noise when the detector's box regression merges adjacent lines
-  (the same instability class as the `unclip_ratio` note above). `clean_nbp_text` regex-strips that
-  header down to just `"NBP"` plus whatever `x/y`/`(z)` pattern happens to be fused into it;
-  `extract_nbp_reading` then synthesizes a proper `"NBP": "141/85 (104)"` entry in `last_vitals` by
-  pulling the `x/y` out of whichever recognized text has the `"sys"` keyword and the `(z)` out of
-  whichever recognized text matches that parenthesized pattern — the only vital whose final reading
-  is assembled from two independently-recognized strings rather than one geometric pair.
+- **`_normalize_label_text`** (`text_cleanup.py`) — strips a stray leading punctuation character
+  recognition sometimes prepends to a label only (never the value): confirmed on real footage,
+  `etCO2`'s label reads as `"-etCO"`/`"-etCO2"` and `awRR`'s as `'"awRR'` just as often as the clean
+  version — a tiny stray pixel just left of the label occasionally falls inside the box after the
+  unclip padding above and gets read as a leading `-`/`"`/space.
+- **`clean_nbp_text` / `extract_nbp_reading`** (`text_cleanup.py`) — NBP is a special case: its
+  current reading renders as `"Sys.141/85"` with no gap between the label and the digits, so
+  there's no second box for the five-step algorithm above to ever split it into a (label, value)
+  pair from in the first place, and its own header box (`"NBP Auto 1 min <timestamp>"`) is one long
+  fused string that occasionally swallows extra timestamp/history noise when the detector's box
+  regression merges adjacent lines (the same instability class as the `unclip_ratio` note above).
+  `clean_nbp_text` regex-strips that header down to just `"NBP"` plus whatever `x/y`/`(z)` pattern
+  happens to be fused into it; `extract_nbp_reading` then synthesizes a proper
+  `"NBP": "141/85 (104)"` entry in `last_vitals` by pulling the `x/y` out of whichever recognized
+  text has the `"sys"` keyword and the `(z)` out of whichever recognized text matches that
+  parenthesized pattern — the only vital whose final reading is assembled from two
+  independently-recognized strings rather than one geometric pair.
 
 **Known limitation:** this is heuristic, tuned against the sample footage in `media/`, not a
 guaranteed-correct algorithm. `DEFAULT_VALUE_AREA_RATIO` (3.0), `DEFAULT_MAX_MATCH_DISTANCE`
-(`None`, uncapped), `DEFAULT_CLUSTER_DISTANCE` (220px), and `EXCLUDED_REGIONS` in `roi_merge.py` are
-the knobs to retune if pairings look wrong on a different monitor layout — same empirical-tuning
-expectation as the HSV bounds above. See `benchmark/` for the current accuracy numbers (both value
-and label recognition) and the tooling used to measure them.
+(`None`, uncapped), `DEFAULT_CLUSTER_DISTANCE` (220px), and `EXCLUDED_REGIONS` are the knobs to
+retune if pairings look wrong on a different monitor layout — same empirical-tuning expectation as
+the HSV bounds above. See `benchmark/` for the current accuracy numbers (both value and label
+recognition) and the tooling used to measure them.
 
 ---
 
 ## Project layout
 
 ```
-config.py            OCRConfig dataclass — every runtime setting in one place
-main.py              CLI entry point, video loop, keyboard handling
-pipeline.py          Per-frame orchestration: masks -> combine -> infer -> annotate
-color_masks.py       HSV inRange mask builders + region-based channel classification
-roi_merge.py          Label/value matching before recognition (see above)
-video_source.py       cv2.VideoCapture wrapper (file / camera / RTSP)
-annotate.py           Drawing: OCR boxes/labels, FPS/status overlay
-profiler.py           Per-stage timing helper (see "Performance profiling" below)
-ocr_backend/
-  base.py             OCRBackend ABC — the interface every backend implements
-  paddle_backend.py    PaddleOCR-based backend (PC / development) - detect -> ROI merge -> recognize
-  paddle_profiling.py   Instruments a live PaddleOCR engine so FrameProfiler can time its
-                        Detection/Recognition sub-stages individually (see below)
-  __init__.py          get_backend() factory
-rk3576_deploy/         RK3576 (RKNN/NPU) deployment: ONNX/RKNN engines, board inference script
-benchmark/              Ground-truth accuracy benchmarks + throughput/perf benchmark (PC) - see
-                        "Accuracy benchmarking" / "Performance benchmarking" below
-hsv-find.py            Interactive HSV/BGR pixel inspector used to sample/tune inRange bounds
-media/                 Sample monitor footage for local testing
+pc_pipeline/
+  config.py            OCRConfig dataclass — every runtime setting in one place, incl. screen
+                        tracking's knobs (see above)
+  main.py               Thin entry point: cli.parse_args() then app.run(config)
+  cli.py                 CLI arg parsing into OCRConfig
+  app.py                 Producer/consumer video loop, keyboard handling, screen-tracking dispatch
+  pipeline.py            Per-frame orchestration: masks -> combine -> infer -> annotate
+  color_masks.py         HSV inRange mask builders + region-based channel classification
+  screen_tracker.py       OCR-based screen change detection / tracking state machine (see above)
+  roi_merge/              Label/value matching before recognition (see above)
+  video_source.py         cv2.VideoCapture wrapper (file / camera / RTSP)
+  annotate.py             Drawing: OCR boxes/labels, FPS/status overlay
+  profiler.py             Per-stage timing helper (see "Performance profiling" below)
+  ocr_backend/
+    base.py               OCRBackend ABC — the interface every backend implements
+    paddle_backend.py      PaddleOCR-based backend (PC / development) - detect -> ROI merge -> recognize,
+                          plus the two tracking-only fast-path recognition methods
+    paddle_profiling.py     Instruments a live PaddleOCR engine so FrameProfiler can time its
+                          Detection/Recognition sub-stages individually (see below)
+    __init__.py            get_backend() factory
+  benchmark/               Ground-truth accuracy benchmarks + throughput/perf benchmark (PC),
+                          including baseline-vs-tracking comparisons — see "Accuracy benchmarking" /
+                          "Performance benchmarking" / "OCR-based screen tracking" above
+ocr_backend/              Root-level copy of the same OCRBackend interface — kept here as the
+                          shared interface for a future non-PC backend; pc_pipeline always imports
+                          its OWN pc_pipeline/ocr_backend/ copy, never this one
+rk3576_deploy/             RK3576 (RKNN/NPU) deployment: ONNX/RKNN engines, board inference script
+                          (independent reimplementation — see "RK3576 deployment" below)
+docs/superpowers/specs/    Design docs for major features (screen tracking, pipeline parallelism, etc.)
+hsv-find.py                Interactive HSV/BGR pixel inspector used to sample/tune inRange bounds
+media/                     Sample monitor footage for local testing
 ```
 
 ---
 
 ## Accuracy benchmarking
 
-`benchmark/` measures the pipeline against a **manually-verified, per-second ground truth** —
-`ground_truth_manual.csv` was built by visually reading `media/MH Vitals.mp4` frame by frame (one
-frame per second, ~664 rows) via `make_review_sheets.py` (tiles frames into contact-sheet images,
-kept alongside the sheets themselves in `frames_review/` as an audit trail), never by trusting the
-OCR pipeline's own output — that would make any accuracy number circular.
+`pc_pipeline/benchmark/` measures the pipeline against a **manually-verified, per-second ground
+truth** — `ground_truth_manual.csv` was built by visually reading `media/MH Vitals.mp4` frame by
+frame (one frame per second, ~664 rows) via `make_review_sheets.py` (tiles frames into
+contact-sheet images, kept alongside the sheets themselves in `frames_review/` as an audit trail),
+never by trusting the OCR pipeline's own output — that would make any accuracy number circular.
 
 Two independent benchmarks, both scoped to the 7 vitals ground truth tracks (`NBP`, `Pulse`,
-`awRR`, `etCO2`, `SpO2`, `HR`, `Tperi`):
+`awRR`, `etCO2`, `SpO2`, `HR`, `Tperi`), and both runnable with or without screen tracking enabled
+(`--no-screen-tracking`) to isolate whether tracking changes accuracy:
 
 - **Value benchmark** (`value_benchmark.py`) — does `backend.last_vitals[field]` match ground
   truth exactly, for every second ground truth has a non-empty reading? Reports Correct / Wrong /
   Missed / False-Positive counts and Accuracy / Miss-Rate / False-Positive-Rate, per field and
-  overall, plus a detailed per-cell CSV (`value_report.csv`).
+  overall, plus a detailed per-cell CSV (`value_report.csv` / `value_report_tracking.csv`).
 - **Label benchmark** (`label_benchmark.py`) — independent of the value above, does the pipeline
   recognize the right vital *name*, regardless of whether the accompanying number is also right?
   Two modes: **Mode 1 (raw)** is exact string match, no normalization at all (`"HR"` vs `"IR"` →
@@ -266,29 +340,33 @@ Two independent benchmarks, both scoped to the 7 vitals ground truth tracks (`NB
   over text instead of pixel distance.
 
 ```bash
-python benchmark/value_benchmark.py
-python benchmark/label_benchmark.py
-python benchmark/visualize_results.py   # re-renders the seaborn summary tables below from the
-                                         # report CSVs above - doesn't re-run OCR
+python pc_pipeline/benchmark/value_benchmark.py
+python pc_pipeline/benchmark/label_benchmark.py
+python pc_pipeline/benchmark/visualize_results.py   # re-renders the seaborn summary tables below
+                                                     # from the report CSVs above - doesn't re-run OCR
+python pc_pipeline/benchmark/compare_baseline_vs_tracking.py  # baseline vs. tracking-enabled
+                                                                # accuracy + FPS, side by side
 ```
 
 `visualize_results.py` turns the three reports into seaborn-styled PNG tables (counts in blue,
 rates/accuracy in a red-green scale) — `value_benchmark_table.png`, `label_raw_table.png`,
 `label_canonical_table.png`, and `benchmark_summary.png` combining all three. Needs `pandas` +
-`seaborn` + `matplotlib` (benchmark-only extras, see Requirements below) - not re-running OCR means
+`seaborn` + `matplotlib` (benchmark-only extras, see Requirements below) — not re-running OCR means
 it stays fast even though the benchmarks themselves each take a full pass over the video.
 
 Current numbers (this footage, this pipeline, refreshed 2026-07-23 after the PC pipeline-parallelism
-change — see "Performance profiling" below; accuracy is unaffected by that change since it only
-moved *when* Detection/Recognition run, not *what* they compute): Value benchmark **83.1%** overall
-accuracy (weakest fields: `HR` 73.2%, `etCO2` 53.7%). Label benchmark: **83.5%** raw / **91.4%**
-canonical overall — canonical normalization recovers most of `etCO2`'s misreadings (54.3% → 99.7%)
-since those are mostly small character-level noise (a dropped subscript digit, a stray leading
-character), but makes no difference at all for `HR` (73.5% in both modes) — those failures are
-genuine misses or unrecognizable text, not spelling variants RapidFuzz can fix.
+change — accuracy is unaffected by that change since it only moved *when* Detection/Recognition
+run, not *what* they compute): Value benchmark **83.1%** overall accuracy (weakest fields: `HR`
+73.2%, `etCO2` 53.7%). Label benchmark: **83.5%** raw / **91.4%** canonical overall — canonical
+normalization recovers most of `etCO2`'s misreadings (54.3% → 99.7%) since those are mostly small
+character-level noise (a dropped subscript digit, a stray leading character), but makes no
+difference at all for `HR` (73.5% in both modes) — those failures are genuine misses or
+unrecognizable text, not spelling variants RapidFuzz can fix. See
+`benchmark_comparison_baseline_vs_tracking.png` for how these numbers hold up with screen tracking
+enabled vs. this always-full-detect baseline.
 
 `rk3576_deploy/` has its own, older, self-contained `ground_truth.csv`/`compare_utils.py` pair
-(different methodology - 10-second sampling, `imCO2`/NBP-sys-dia-map columns instead of the 7 fields
+(different methodology — 10-second sampling, `imCO2`/NBP-sys-dia-map columns instead of the 7 fields
 above) predating this per-second visual ground truth; see `rk3576_deploy/README.md`.
 
 ---
@@ -323,10 +401,10 @@ backend's dependency to be present.
 
 ## Usage
 
-### Default run (PaddleOCR, GUI display, video from `config.py`)
+### Default run (PaddleOCR, GUI display, video from `pc_pipeline/config.py`)
 
 ```bash
-python main.py
+python pc_pipeline/main.py
 ```
 
 Each processed frame prints a `Vitals: {...}` line to the console — the clean, final
@@ -336,23 +414,24 @@ to the usual video overlay and profiler output.
 ### Headless run on RK3576 (RKNN backend, no GUI)
 
 ```bash
-python main.py --backend rknn --video 0 --no-display \
+python pc_pipeline/main.py --backend rknn --video 0 --no-display \
     --det-model models/det.rknn --rec-model models/rec.rknn \
     --char-dict models/ppocr_keys_v1.txt --save output.mp4
 ```
 
 ### CLI flags
 
-| Flag             | Description                                                    |
-|-------------------|------------------------------------------------------------------|
-| `--video`         | Video file path, camera index, or RTSP URL                      |
-| `--backend`       | `paddle` (default) or `rknn`                                     |
-| `--no-display`    | Run headless, no GUI window                                     |
-| `--save <path>`   | Save annotated output to an `.mp4` file                          |
-| `--every-n <N>`   | Process every Nth frame (skips OCR on the rest, keeps the display live) — the only form of "skipping" in this pipeline; any frame that is processed still runs full detection from scratch, with no caching between frames |
-| `--det-model`     | RKNN detection model path (`.rknn`)                              |
-| `--rec-model`     | RKNN recognition model path (`.rknn`)                            |
-| `--char-dict`     | Recognition char dictionary path (`.txt`)                        |
+| Flag                  | Description                                                    |
+|-------------------------|------------------------------------------------------------------|
+| `--video`              | Video file path, camera index, or RTSP URL                      |
+| `--backend`            | `paddle` (default) or `rknn`                                     |
+| `--no-display`         | Run headless, no GUI window                                     |
+| `--no-screen-tracking` | Disable OCR-based screen tracking (safety kill-switch: always full-detect every frame — see "OCR-based screen tracking" above) |
+| `--save <path>`        | Save annotated output to an `.mp4` file                          |
+| `--every-n <N>`        | Process every Nth frame (skips OCR on the rest, keeps the display live) |
+| `--det-model`          | RKNN detection model path (`.rknn`)                              |
+| `--rec-model`          | RKNN recognition model path (`.rknn`)                            |
+| `--char-dict`          | Recognition char dictionary path (`.txt`)                        |
 
 ### Keyboard controls (when a GUI window is open)
 
@@ -378,7 +457,10 @@ exit is now printed **twice** — once per thread — plus an overall FPS line f
 combined (see "Summary on exit" below). `OCRBackend.attach_profilers(detect_profiler,
 recognize_profiler)` (replacing the old single-profiler `attach_profiler`) wires each thread's
 profiler into the matching half of `PaddleOCRBackend` (`ocr_backend/paddle_profiling.py`'s
-`instrument_detector_stages`/`instrument_recognizer_stages`).
+`instrument_detector_stages`/`instrument_recognizer_stages`). Note that once screen tracking (above)
+is in steady-state tracking mode, most frames skip Detection/ROI-Merge/Crop entirely — the
+per-frame breakdown below is representative of a "cold"/"verify" (full-pipeline) frame; a
+tracking-mode frame only pays a much smaller "Value-Only Recognition" cost.
 
 Every run of `main.py` automatically times each stage of the frame loop using
 `profiler.FrameProfiler` (`time.perf_counter()`, millisecond resolution) and prints a live,
@@ -474,7 +556,9 @@ Total ROI Processed       : 2944
 Measured stages: `Frame Capture`, `HSV Color Mask`, `Mask Combine`, `Detection Preprocess`,
 `Detection Inference`, `Detection Postprocess`, `ROI Merge`, `Crop Text Regions`,
 `Recognition Preprocess` (per-ROI), `Recognition Inference`, `Recognition Decode`,
-`Recognition Total`, `OCR Result Merge`, `Visualization`, `Video Write`, `Frame Total`.
+`Recognition Total`, `OCR Result Merge`, `Visualization`, `Video Write`, `Frame Total` — plus, on a
+tracking-mode frame, `Value-Only Recognition` (the whole fast-path cost) or `Label Verification`
+(a periodic verify-pass's cost) in place of the Detection/ROI-Merge/Recognition breakdown above.
 
 **How Detection/Recognition are broken down without touching PaddleOCR's algorithm.** From the
 outside, `PaddleOCR.ocr()` is one opaque call. Internally it already calls out to distinct
@@ -522,37 +606,45 @@ It can be dropped into any other frame loop in this repo the same way.
 
 ## Performance benchmarking
 
-`benchmark/perf_benchmark.py` measures the PC pipeline's real-world throughput — the same
-producer(Detection)/consumer(Recognition) thread architecture `main.py` runs (see "Performance
+`pc_pipeline/benchmark/perf_benchmark.py` measures the PC pipeline's real-world throughput — the
+same producer(Detection)/consumer(Recognition) thread architecture `main.py` runs (see "Performance
 profiling" above), not the single-threaded, 1-frame-per-second sampling `ocr_runner.py` uses for the
 accuracy benchmarks above (that would only measure raw OCR speed, not the pipeline-parallelism
 overlap `main.py` actually gets). It runs the full sample video end to end, every frame, headless
 (no display/save/keyboard), with the same two separate `FrameProfiler` instances `main.py` uses, and
-writes two CSVs instead of printing to a live console:
+supports `--no-screen-tracking` the same way `main.py` does, writing two CSVs instead of printing to
+a live console:
 
-- `benchmark/perf_report.csv` — one row per (thread, stage): `avg_ms`/`min_ms`/`max_ms`/`count`/
-  `percent` (that stage's share of its own thread's Frame Total) — via
+- `benchmark/perf_report.csv` / `perf_report_tracking.csv` — one row per (thread, stage): `avg_ms`/
+  `min_ms`/`max_ms`/`count`/`percent` (that stage's share of its own thread's Frame Total) — via
   `FrameProfiler.get_stage_summary()`.
-- `benchmark/perf_summary.csv` — one row: `frames_processed`, `elapsed_s`, `overall_fps`,
-  `producer_frame_total_avg_ms`, `consumer_frame_total_avg_ms` — the overall, real, two-threads-
-  combined throughput, via `FrameProfiler.get_frame_total_summary()`.
+- `benchmark/perf_summary.csv` / `perf_summary_tracking.csv` — one row: `frames_processed`,
+  `elapsed_s`, `overall_fps`, `producer_frame_total_avg_ms`, `consumer_frame_total_avg_ms` — the
+  overall, real, two-threads-combined throughput, via `FrameProfiler.get_frame_total_summary()`.
 
 ```bash
-python benchmark/perf_benchmark.py
-python benchmark/perf_visualize.py   # renders perf_report.csv/perf_summary.csv as a seaborn bar
-                                      # chart (benchmark/perf_benchmark_table.png) - doesn't re-run
+python pc_pipeline/benchmark/perf_benchmark.py
+python pc_pipeline/benchmark/perf_benchmark.py --no-screen-tracking \
+    --report benchmark/perf_report.csv --summary benchmark/perf_summary.csv
+python pc_pipeline/benchmark/perf_visualize.py   # renders perf_report.csv/perf_summary.csv as a
+                                                  # seaborn bar chart - doesn't re-run
 ```
 
-Current numbers (this footage, isolated run — no other GPU work running concurrently): **9289
-frames** in **850.5 s**, **10.92 FPS** overall. Producer (Detection) thread's own Frame Total
-averages **56.8 ms/frame**; consumer (Recognition) thread's averages **115.9 ms/frame** — Recognition
-is the bottleneck stage, and the achieved **~91.6 ms/frame** effective rate (1000 / 10.92) sits close
-to that bottleneck rather than near the sum of both (56.8 + 115.9 = 172.7 ms, which is what a fully
-sequential, non-overlapped pipeline would need per frame) — confirming the producer/consumer split
-is genuinely overlapping Detection and Recognition, not just running them on separate threads
-cosmetically. Slowest individual stages: `Detection Preprocess` (14.3 ms avg, producer) and
-`Recognition Inference` (46.7 ms avg, consumer — batched across every ROI in a frame, see
-"Performance profiling" above for why this one is a batch total rather than truly per-ROI).
+Current numbers (this footage, isolated run — no other GPU work running concurrently), same
+9289-frame video both ways:
+
+| Run                         | Overall FPS | Producer (Detection) avg/frame | Consumer (Recognition) avg/frame |
+|------------------------------|-------------|----------------------------------|-------------------------------------|
+| Baseline (`--no-screen-tracking`) | **10.92**   | 56.8 ms | 115.9 ms |
+| Screen tracking enabled (default) | **23.7**    | 9.2 ms  | 63.4 ms  |
+
+The baseline run's achieved **~91.6 ms/frame** effective rate (1000 / 10.92) sits close to the
+Recognition-thread bottleneck (115.9 ms) rather than near the sum of both (56.8 + 115.9 = 172.7 ms,
+which is what a fully sequential, non-overlapped pipeline would need per frame) — confirming the
+producer/consumer split is genuinely overlapping Detection and Recognition, not just running them
+on separate threads cosmetically. Screen tracking roughly halves *both* threads' per-frame cost on
+top of that overlap (most frames skip Detection/ROI-Merge entirely, and Recognition drops to just
+the known value ROIs), for the >2x overall FPS gain above.
 
 ---
 
@@ -574,10 +666,13 @@ RKNN-toolkit2 conversion, a simulator engine for testing off-board, and a `board
 conversion steps, model provenance, benchmark numbers, and board-specific usage — it has its own
 detailed changelog covering everything below. This path has its own self-contained copy of the HSV
 masking, ROI Merge (label/value matching, including the proximity-clustering step above), and
-per-stage profiling logic — importing nothing from the parent directory, so the folder can be
-copied onto the board on its own.
+per-stage profiling logic — importing nothing from `pc_pipeline/` or the root `ocr_backend/`, so the
+folder can be copied onto the board on its own. It also has its own screen-tracking counterpart
+(`screen_tracker.py`, `ocr_runner_board.py`) mirroring `pc_pipeline/screen_tracker.py`'s design —
+see `rk3576_deploy/README.md` for how far that port has progressed and its own tracking-vs-baseline
+benchmark tooling (`run_tracking_benchmark.sh`).
 
-**In sync as of 2026-07-22** (was previously stale - see `rk3576_deploy/README.md`'s changelog for
+**In sync as of 2026-07-22** (was previously stale — see `rk3576_deploy/README.md`'s changelog for
 the full history): `roi_merge.py`'s fixes (`EXCLUDED_REGIONS`, `_tight_bbox_for_color`,
 `_normalize_label_text`, `clean_nbp_text`/`extract_nbp_reading`) and `det_db_unclip_ratio` are
 ported and match this repo's copies; `hsv_mask.py` also picked up the mask-stabilization
@@ -597,7 +692,7 @@ which external ONNX source it uses instead.
 ## Notes
 
 - There is no test suite, linter, or CI configured for this repository. Verify changes by running
-  `main.py` against the sample video in `media/`.
+  `pc_pipeline/main.py` against the sample video in `media/`.
 - Comments and docstrings are a mix of Turkish and English throughout the codebase — this is
   intentional; preserve the existing convention when editing a file rather than translating it.
 - `paddle_gpu/` is a committed (gitignored) virtualenv — its contents are not part of the project.
