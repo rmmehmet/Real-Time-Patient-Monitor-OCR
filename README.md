@@ -299,6 +299,8 @@ pc_pipeline/
   benchmark/               Ground-truth accuracy benchmarks + throughput/perf benchmark (PC),
                           including baseline-vs-tracking comparisons — see "Accuracy benchmarking" /
                           "Performance benchmarking" / "OCR-based screen tracking" above
+  vlm_experiments/         Standalone VLM probe, NOT part of the runtime pipeline — see
+                          "VLM experiment" below
 ocr_backend/              Root-level copy of the same OCRBackend interface — kept here as the
                           shared interface for a future non-PC backend; pc_pipeline always imports
                           its OWN pc_pipeline/ocr_backend/ copy, never this one
@@ -686,6 +688,52 @@ and Recognition on separate threads, overlapping frame N+1's Detection with fram
 The recognition model's `.rknn` is no longer built from this repo's own `paddle2onnx` export either
 — see `rk3576_deploy/README.md` for why (a real, unexplained numeric drift in that export path) and
 which external ONNX source it uses instead.
+
+---
+
+## VLM experiment (standalone, not part of the pipeline)
+
+`pc_pipeline/vlm_experiments/vlm_bbox_state_test.py` is a self-contained probe script exploring
+whether a small vision-language model could help locate on-screen labels — it is **not** imported
+by, or in any way wired into, `app.py`/`pipeline.py`/`screen_tracker.py`/`config.py`. It runs
+completely on its own:
+
+```bash
+python pc_pipeline/vlm_experiments/vlm_bbox_state_test.py --video "media/MH Vitals.mp4" --interval 5
+```
+
+It uses `microsoft/Florence-2-base` (via `transformers`) and runs its `<OCR_WITH_REGION>` task once
+per turn — this reads every text span on screen in a single call, then matches the recognized spans
+against `EXPECTED_LABELS` by normalized (uppercased, alphanumeric-only) containment, rather than
+using Florence-2's `<CAPTION_TO_PHRASE_GROUNDING>` task (tried first): grounding a bare abbreviation
+like `"HR"` as if it were a describable visual object performed poorly, often falling back to a box
+covering the whole frame. Re-queries on a fixed **video-timestamp** interval (`--interval`, default
+5s) — video playback blocks for the duration of each VLM turn, and the found boxes are drawn on
+every frame in between so they visibly hold still and only jump when the next turn completes. A
+screen-state classification feature (`NORMAL`/`PAUSED`/`ALARM`) was also tried but dropped: Florence-2
+only exposes fixed task tokens (captioning/detection/grounding/OCR/segmentation), not free-form
+instruction-following, so it can't answer an open-ended classification question the way a model
+like moondream2's `.query()` could.
+
+This script requires `torch`/`transformers`/`pillow`, which are **intentionally not** in
+`requirements.txt` — install them manually only if running this experiment:
+
+```bash
+pip install torch transformers pillow einops timm
+```
+
+**Why this stayed a standalone experiment instead of a pipeline feature:** an earlier attempt
+integrated this same idea directly into `screen_tracker.py`'s tracking-recovery path (VLM finds
+label positions when periodic verification fails, `paddle_backend.py`'s own detector/recognizer
+finds the value next to each one) — real end-to-end testing surfaced two findings before it was
+reverted: (1) a genuine thread-safety bug (`PaddleOCRBackend._engine.text_detector` is a single,
+non-thread-safe Paddle object; calling it from a second thread crashed the producer thread's own
+concurrent call, fixed with a lock — a fix worth remembering if a similar cross-thread call is ever
+added again), and (2) the VLM's result was rarely useful in practice: native `try_build_reference()`
+already retries every cold frame at ~150ms, so it almost always won the race before Florence-2's
+10-30+ second turn finished — the recovered reference was usually discarded (tracking had already
+been re-established another way) before the VLM's result even arrived. The pipeline integration was
+fully reverted; only this standalone probe remains.
 
 ---
 
