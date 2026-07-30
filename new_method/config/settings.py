@@ -32,10 +32,23 @@ class Settings:
     # pair that geometry_grouper already accepted. Measured headroom on the
     # fixtures: real label<->value distances are 0.014-0.037 of frame width.
     pairing_max_distance_ratio: float = 0.18
-    # geometry_grouper: a cluster's numeric boxes are sorted by area
-    # descending; the first area-ratio drop bigger than this splits
-    # VITAL_VALUE (above) from ALARM_LIMIT (below).
-    value_area_jump_ratio: float = 3.0
+    # geometry_grouper.classify_cluster: when a cluster has 2+ numeric
+    # candidates, a candidate must be at least this many times bigger than
+    # its OWN VITAL_LABEL's box area to qualify as VITAL_VALUE - anchored to
+    # the label (stable, always present) instead of comparing candidates to
+    # each other (fragile: a cluster with only 1-2 alarm-limit boxes and no
+    # real value has no reliable internal reference, which is exactly what
+    # let a NBP alarm-limit ("160") get silently promoted to VITAL_VALUE
+    # before this fix). Calibrated against real value/label and
+    # limit/label area ratios measured across all 3 fixtures: real
+    # multi-candidate-cluster values range 3.20-20.79x their label; real
+    # alarm limits range 0.11-1.28x - 2.5 sits in the wide gap between them.
+    # Single-candidate clusters skip this check entirely (see
+    # classify_cluster's docstring) - some monitors render a label in a
+    # font nearly as large as its own value (fixture 3's MAP: ratio 1.04),
+    # so this ratio only discriminates when there's more than one
+    # candidate to choose among in the first place.
+    min_value_to_label_ratio: float = 2.5
     # vocabulary_filter: rapidfuzz.fuzz.ratio threshold for CHROME/HEADER
     # word-list matching.
     vocabulary_fuzzy_threshold: float = 85.0

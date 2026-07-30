@@ -108,3 +108,26 @@ def test_fixture1_etco2_has_no_unit():
     dump = load_fixture("sample_raw_ocr_dump.json")
     result = classify_frame(_boxes_from_fixture(dump), dump["frame_width"], dump["frame_height"], VOCAB, VITALS)
     assert result.vitals["etCO2"]["unit"] is None
+
+
+def test_duplicate_label_candidate_prefers_box_with_numeric_neighbors():
+    # Regression for the real-video "Tperi" bug: a top-of-screen alarm
+    # banner ("** Tperi") also normalizes to the canonical name "Tperi" and,
+    # read BEFORE the real label this frame, used to win the label slot
+    # outright under old first-seen-wins logic - stealing it from the real
+    # label (whose own value/limits then fell to `unknown`, reporting
+    # value=None every time this happened). The banner has zero numeric
+    # neighbors; the real label has three (value + 2 limits) - the fix must
+    # pick the real label regardless of OCR read order.
+    banner = RawOCRBox("** Tperi", 0.90, (294, 33, 394, 65))  # far away, alone
+    real_label = RawOCRBox("Tperi", 1.00, (1083, 467, 1157, 500))
+    real_value = RawOCRBox("98.8", 1.00, (1144, 507, 1279, 605))
+    high_limit = RawOCRBox("101.0", 1.00, (1079, 500, 1135, 529))
+    low_limit = RawOCRBox("79.0", 1.00, (1092, 525, 1132, 551))
+    boxes = [banner, real_value, high_limit, real_label, low_limit]  # banner listed BEFORE real_label on purpose
+
+    result = classify_frame(boxes, 1280, 720, VOCAB, VITALS)
+
+    assert result.vitals["Tperi"]["raw_label"] == "Tperi"
+    assert result.vitals["Tperi"]["value"] == "98.8"
+    assert result.vitals["Tperi"]["status"] == "OK"

@@ -43,3 +43,21 @@ def test_resolve_status_no_cuff():
 
 def test_resolve_status_unknown_when_nothing_found():
     assert resolve_status(None, []) == VitalStatus.UNKNOWN
+
+
+def test_resolve_status_no_value_for_placeholder_text():
+    placeholder = RawOCRBox("--", 1.0, (0, 0, 10, 10))
+    assert resolve_status(None, [placeholder]) == VitalStatus.NO_VALUE
+
+
+def test_resolve_status_no_value_for_rejected_numeric():
+    # classify_cluster found 2+ numeric candidates but none cleared the
+    # value/label ratio - NO_VALUE even though cluster_boxes itself has no
+    # placeholder/no-signal token in it, just plain (rejected) numbers.
+    limits = [RawOCRBox("160", 1.0, (0, 0, 10, 10)), RawOCRBox("90", 1.0, (20, 0, 30, 10))]
+    assert resolve_status(None, limits, rejected_numeric=True) == VitalStatus.NO_VALUE
+
+
+def test_resolve_status_no_cuff_wins_over_no_value():
+    placeholder = RawOCRBox("--", 1.0, (0, 0, 10, 10))
+    assert resolve_status(None, [placeholder], no_cuff=True) == VitalStatus.NO_CUFF

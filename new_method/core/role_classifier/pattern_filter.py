@@ -19,6 +19,7 @@ _DATETIME_RE = re.compile(r"\d{1,2}/\d{1,2}/\d{2,4}\s+\d{1,2}:\d{2}\s*(am|pm)?",
 _TIME_ONLY_RE = re.compile(r"^\d{1,2}:\d{2}\s*(am|pm)?$", re.I)
 _ID_CODE_RE = re.compile(r"^(?=.*[A-Za-z])(?=.*\d)[A-Za-z0-9]{4,8}$")
 _NO_CUFF_RE = re.compile(r"(?i)no\s*cuff")
+_PLACEHOLDER_RE = re.compile(r"^(?:[\-\.]{2,}|n/?a)$", re.I)
 
 RATIO_RE = re.compile(r"^\d{2,3}\s*/\s*\d{2,3}$")
 MEAN_RE = re.compile(r"^\(\s*\d{1,3}\s*\)$")
@@ -27,6 +28,17 @@ MEAN_RE = re.compile(r"^\(\s*\d{1,3}\s*\)$")
 def classify_header_pattern(text: str) -> bool:
     t = text.strip()
     return bool(_NBP_AUTO_RE.search(t) or _DATETIME_RE.search(t) or _TIME_ONLY_RE.match(t))
+
+
+def is_placeholder_text(text: str) -> bool:
+    """True for a monitor's own "no reading" placeholder ("--", "---",
+    "..", "N/A", "NA") - distinct from is_no_signal_token's 'X' (see
+    units_status.py's VitalStatus.NO_VALUE vs NO_SIGNAL). Never numeric
+    (is_numeric_text's `^\\d+(\\.\\d+)?$` requires at least one digit), so a
+    placeholder box always rides along as a non-numeric member of its
+    cluster - classify_frame checks for it the same way it checks for a
+    no-signal token, just mapped to a different status."""
+    return bool(_PLACEHOLDER_RE.match(text.strip()))
 
 
 def is_id_code(text: str) -> bool:

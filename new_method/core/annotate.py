@@ -15,6 +15,7 @@ _STATUS_COLOR = {
     "OK": (0, 220, 0),
     "NO_SIGNAL": (0, 165, 255),
     "NO_CUFF": (0, 165, 255),
+    "NO_VALUE": (0, 215, 255),  # yellow - classifier declined to guess, distinct from red UNKNOWN
     "UNKNOWN": (0, 0, 255),
 }
 _FONT = cv2.FONT_HERSHEY_SIMPLEX

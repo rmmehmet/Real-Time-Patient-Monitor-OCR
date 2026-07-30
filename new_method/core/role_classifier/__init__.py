@@ -11,17 +11,23 @@ run before the next):
     3. pattern_filter.is_bp_keyword -> pulled aside as NBP-anchor candidates
     4. canonical_labels.normalize_label -> VITAL_LABEL candidates (must run
        BEFORE the generic ID-code header fallback, or short mixed-alnum
-       vital names like "SpO2"/"etNO" would be caught by it instead)
+       vital names like "SpO2"/"etNO" would be caught by it instead). When
+       multiple boxes normalize to the same canonical name (e.g. a real
+       label plus an alarm-banner that also reads as that vital's name),
+       the one with a numeric neighbor wins, not whichever OCR happened to
+       read first - see the inline comment above candidates_by_canonical.
     5. pattern_filter.build_bp_composites -> NBP/ABP/PAP-style composite
        values, using the VITAL_LABEL boxes found in step 4
     6. pattern_filter.is_id_code -> HEADER fallback for whatever's still
        unclassified and looks like a patient-ID-style mixed-alnum code
     7. geometry_grouper -> cluster remaining boxes per label, split into
-       VITAL_VALUE / ALARM_LIMIT candidates by area-jump (skipped for a
-       label that already got a composite value in step 5)
+       VITAL_VALUE / ALARM_LIMIT candidates anchored to the label's own
+       area (skipped for a label that already got a composite value in
+       step 5) - see classify_cluster's docstring for why label-anchored,
+       not cluster-internal, and why single-candidate clusters are exempt
     8. pairing -> final capped one-to-one label<->value assignment
     9. units_status -> attach a unit token and resolve VitalStatus per
-       label (OK / NO_SIGNAL / NO_CUFF / UNKNOWN)
+       label (OK / NO_SIGNAL / NO_CUFF / NO_VALUE / UNKNOWN)
 
 Everything left over after step 9 is Role.UNKNOWN - logged, never forced
 into a vital.
@@ -31,6 +37,7 @@ from typing import Dict, List, Optional
 
 from canonical_labels import normalize_label
 from config.settings import SETTINGS, load_expected_vitals, load_vocabulary
+from geometry import box_area, label_candidate_distance
 from geometry_grouper import classify_cluster, cluster_by_label, is_numeric_text
 from pairing import pair_labels_to_values
 from pattern_filter import build_bp_composites, classify_header_pattern, is_id_code, has_no_cuff_indicator
@@ -83,18 +90,49 @@ def classify_frame(
     # 4. vital label fuzzy match (ratio/mean-shaped text never counts as a
     # label, even if it happens to fuzzy-match something - guards against a
     # pathological alias collision).
-    label_boxes: Dict[str, RawOCRBox] = {}
-    raw_label_text: Dict[str, str] = {}
-    matched_label_boxes = []
+    #
+    # Collects ALL boxes that normalize to a given canonical name, not just
+    # the first - OCR reading order is not the same thing as which box is
+    # the REAL label. Confirmed on real video: a top-of-screen alarm banner
+    # box also normalizes to "Tperi" (e.g. raw text "** Tperi") and, when it
+    # happens to be read before the real Tperi label that frame, used to
+    # win this slot outright - stealing it from the real label (which then
+    # fell to `unknown`, always reporting value=None for that vital). The
+    # tiebreaker below picks whichever candidate has at least one numeric
+    # box nearby (a real label always has its value/limits close by; a
+    # banner never does) - falling back to first-seen only when NONE of the
+    # candidates have a numeric neighbor (matches the old, simpler
+    # behavior in that rare case).
+    candidates_by_canonical: Dict[str, List[RawOCRBox]] = {}
     for b in remaining:
         stripped = b.text.strip()
         if not stripped or is_numeric_text(stripped):
             continue
         canonical = normalize_label(b.text, expected_vitals)
-        if canonical is not None and canonical not in label_boxes:
-            label_boxes[canonical] = b
-            raw_label_text[canonical] = b.text
-            matched_label_boxes.append(b)
+        if canonical is not None:
+            candidates_by_canonical.setdefault(canonical, []).append(b)
+
+    numeric_pool = [b for b in remaining if is_numeric_text(b.text.strip())]
+
+    def _numeric_neighbor_count(label_box: RawOCRBox) -> int:
+        return sum(
+            1 for cand in numeric_pool
+            if label_candidate_distance(cand.bbox, label_box.bbox) <= cluster_distance
+        )
+
+    label_boxes: Dict[str, RawOCRBox] = {}
+    raw_label_text: Dict[str, str] = {}
+    matched_label_boxes = []
+    for canonical, boxes in candidates_by_canonical.items():
+        best_box = boxes[0]
+        best_count = _numeric_neighbor_count(best_box)
+        for b in boxes[1:]:
+            count = _numeric_neighbor_count(b)
+            if count > best_count:
+                best_box, best_count = b, count
+        label_boxes[canonical] = best_box
+        raw_label_text[canonical] = best_box.text
+        matched_label_boxes.append(best_box)
     # NOTE: id()-based removal, not list.remove() - RawOCRBox is a frozen
     # dataclass, so two OCR boxes with identical text/confidence/bbox compare
     # equal and remove() would drop the wrong instance.
@@ -120,11 +158,21 @@ def classify_frame(
     clusters = cluster_by_label(label_boxes, remaining, cluster_distance)
     value_candidates: Dict[str, List[RawOCRBox]] = {}
     limit_boxes: Dict[str, List[RawOCRBox]] = {}
+    rejected_numeric_labels: set = set()
     for label, cluster_boxes in clusters.items():
         skip_split = label in composites
-        values, limits = classify_cluster(cluster_boxes, SETTINGS.value_area_jump_ratio, skip_value_split=skip_split)
+        label_area = box_area(label_boxes[label].bbox)
+        values, limits = classify_cluster(
+            cluster_boxes, label_area, SETTINGS.min_value_to_label_ratio, skip_value_split=skip_split
+        )
         value_candidates[label] = values
         limit_boxes[label] = limits
+        # 2+ numeric candidates existed but none cleared the ratio - the
+        # classifier actively declined to force a value (see
+        # classify_cluster's docstring); distinct from a cluster that never
+        # had a numeric candidate to begin with (still just UNKNOWN).
+        if not skip_split and not values and limits:
+            rejected_numeric_labels.add(label)
 
     # 8. final capped pairing
     paired_values, _unmatched = pair_labels_to_values(label_boxes, value_candidates, pairing_max_distance)
@@ -140,7 +188,11 @@ def classify_frame(
                 "status": VitalStatus.OK.value, "raw_label": raw_label_text[label],
             }
             continue
-        status = resolve_status(value_box, cluster_boxes, no_cuff=(label == "NBP" and nbp_no_cuff))
+        status = resolve_status(
+            value_box, cluster_boxes,
+            no_cuff=(label == "NBP" and nbp_no_cuff),
+            rejected_numeric=label in rejected_numeric_labels,
+        )
         unit = attach_unit(value_box, cluster_boxes, cluster_distance)
         vitals[label] = {
             "value": value_box.text.strip() if value_box is not None else None,

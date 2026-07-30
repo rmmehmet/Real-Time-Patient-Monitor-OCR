@@ -1,11 +1,18 @@
 from roles import RawOCRBox
 from pattern_filter import (
     classify_header_pattern, is_ratio_box, is_mean_box, is_id_code,
-    has_no_cuff_indicator, build_bp_composites,
+    has_no_cuff_indicator, build_bp_composites, is_placeholder_text,
 )
 from config.settings import load_vocabulary
 
 VOCAB = load_vocabulary()
+
+
+def test_is_placeholder_text():
+    for text in ["--", "---", "..", "N/A", "n/a", "NA"]:
+        assert is_placeholder_text(text) is True, text
+    for text in ["83", "HR", "X", "-", "."]:
+        assert is_placeholder_text(text) is False, text
 
 
 def test_datetime_header():

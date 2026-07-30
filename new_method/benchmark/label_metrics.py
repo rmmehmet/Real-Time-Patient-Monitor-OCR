@@ -20,11 +20,22 @@ Two independent evaluation modes:
         "HR" vs "HR" -> Correct. "HR" vs "IR" -> Wrong. Nothing produced
         -> Missing.
 
-    Mode 2 - Canonical accuracy: the raw label is first normalized to
-        whichever of the 7 valid vital names it's closest to (RapidFuzz),
-        accepted only if similarity >= 80; below that it's "Unknown" (OCR
-        produced text that doesn't resemble any real vital name at all -
-        distinct from "Wrong", which means it resembled a DIFFERENT real
+    Mode 2 - Canonical accuracy: the raw label is normalized with the exact
+        same function the real classifier uses at runtime -
+        core/role_classifier/canonical_labels.normalize_label (full alias
+        table, lowercased/space-stripped comparison, threshold from
+        config.settings.SETTINGS.label_normalize_threshold) - not a
+        separate, cruder approximation of it. An earlier version of this
+        module had its own inline canonicalize_label() (case-sensitive, no
+        alias table, no space-stripping, a different hardcoded threshold);
+        it silently graded the classifier against a stricter ruler than the
+        classifier actually uses, which understated real accuracy on any
+        label the alias table or lowercasing would have caught (e.g. "**
+        Tperi" - the real classifier normalizes it to "Tperi" at 83.3
+        similarity, but the old benchmark-only canonicalizer scored it 76.9
+        and called it "Unknown"). Below the real threshold it's "Unknown"
+        (OCR produced text that doesn't resemble any real vital name at all
+        - distinct from "Wrong", which means it resembled a DIFFERENT real
         vital than the one expected).
 
 Both modes share one alignment step: per second, greedily pair each
@@ -42,11 +53,13 @@ import csv
 from dataclasses import dataclass
 from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
-from rapidfuzz import fuzz, process
+from rapidfuzz import fuzz
 
+from canonical_labels import normalize_label
+from config.settings import load_expected_vitals
 from value_metrics import VITAL_FIELDS
 
-CANONICAL_MATCH_THRESHOLD = 80.0
+EXPECTED_VITALS = load_expected_vitals()
 
 STATUS_CORRECT = "Correct"
 STATUS_WRONG = "Wrong"
@@ -83,19 +96,6 @@ def align_labels(expected_fields: Sequence[str], predicted_labels: Sequence[str]
     return pairs
 
 
-def canonicalize_label(
-    raw_label: str,
-    valid_labels: Sequence[str] = VITAL_FIELDS,
-    threshold: float = CANONICAL_MATCH_THRESHOLD,
-) -> Optional[str]:
-    """Best RapidFuzz match for `raw_label` among `valid_labels`, or None
-    ("Unknown") if even the best match scores below `threshold`."""
-    best = process.extractOne(raw_label, valid_labels, scorer=fuzz.ratio)
-    if best is None or best[1] < threshold:
-        return None
-    return best[0]
-
-
 def raw_verdict(expected_field: str, predicted_label: Optional[str]) -> str:
     """Mode 1: exact string match, no normalization."""
     if predicted_label is None:
@@ -104,11 +104,12 @@ def raw_verdict(expected_field: str, predicted_label: Optional[str]) -> str:
 
 
 def canonical_verdict(expected_field: str, predicted_label: Optional[str]) -> str:
-    """Mode 2: normalize predicted_label to its closest valid vital name
-    first, then compare."""
+    """Mode 2: normalize predicted_label with the real classifier's own
+    normalize_label(), then compare - see module docstring for why this
+    must be the production function, not a separate approximation."""
     if predicted_label is None:
         return STATUS_MISSING
-    canonical = canonicalize_label(predicted_label)
+    canonical = normalize_label(predicted_label, EXPECTED_VITALS)
     if canonical is None:
         return STATUS_UNKNOWN
     return STATUS_CORRECT if canonical == expected_field else STATUS_WRONG
