@@ -1,0 +1,54 @@
+# Marka-nötr çekirdek liste. Yeni bir monitör markası eklerken buraya YENİ
+# kelimeler EKLE, var olanları SİLME/ÜZERİNE YAZMA (bkz. README).
+chrome_buttons:
+  - Silence
+  - Pause
+  - Start
+  - Stop
+  - Alarms
+  - Alarm
+  - Setup
+  - Screen
+  - Graph
+  - Trends
+  - Main
+  - Menu
+  - Freeze
+  # fixture 2 (marka B) - anestezi/OR monitörüne özel buton isimleri
+  - Zero
+  - Cardiac
+  - Wedge
+  - TOF
+  - TOF%
+  - Output
+  - Press
+  - Manual
+  # fixture 3 (marka C) - defib/crash-cart monitörüne özel buton isimleri
+  - Defib Panel
+  - Start NIBP
+  - Set Alarms
+  - Mute Alarms
+
+patient_info_words:
+  - Adult
+  - Neonate
+  - Pediatric
+  - Healthy Patient
+
+waveform_channel_labels:
+  - Pleth
+  - ECG
+  - CO2
+  - Resp
+  - 1mV
+  - 3wave
+
+# Sys/Sys./Dia/Dia. gibi anlamı olan ama kendi başına ne bir buton ne bir
+# vital label olan "blood-pressure bileşen" kelimeleri - pattern_filter.py
+# bunları NBP/ABP/PAP gibi composite value inşası için okur, chrome_buttons'a
+# KARIŞTIRMA (ayrı kategori, farklı davranış).
+bp_component_keywords:
+  - Sys
+  - Sys.
+  - Dia
+  - Dia.

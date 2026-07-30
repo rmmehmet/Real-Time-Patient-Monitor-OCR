@@ -1,0 +1,173 @@
+# -*- coding: utf-8 -*-
+"""
+role_classifier/__init__.py
+============================
+classify_frame() ties every role_classifier/ module together in the order
+that matters (see the plan's Task 10 walkthrough for why each step must
+run before the next):
+
+    1. vocabulary_filter -> CHROME / HEADER (word-list based, no numbers)
+    2. pattern_filter.classify_header_pattern -> HEADER (dates/NBP-Auto/time)
+    3. pattern_filter.is_bp_keyword -> pulled aside as NBP-anchor candidates
+    4. canonical_labels.normalize_label -> VITAL_LABEL candidates (must run
+       BEFORE the generic ID-code header fallback, or short mixed-alnum
+       vital names like "SpO2"/"etNO" would be caught by it instead)
+    5. pattern_filter.build_bp_composites -> NBP/ABP/PAP-style composite
+       values, using the VITAL_LABEL boxes found in step 4
+    6. pattern_filter.is_id_code -> HEADER fallback for whatever's still
+       unclassified and looks like a patient-ID-style mixed-alnum code
+    7. geometry_grouper -> cluster remaining boxes per label, split into
+       VITAL_VALUE / ALARM_LIMIT candidates by area-jump (skipped for a
+       label that already got a composite value in step 5)
+    8. pairing -> final capped one-to-one label<->value assignment
+    9. units_status -> attach a unit token and resolve VitalStatus per
+       label (OK / NO_SIGNAL / NO_CUFF / UNKNOWN)
+
+Everything left over after step 9 is Role.UNKNOWN - logged, never forced
+into a vital.
+"""
+from dataclasses import dataclass, field
+from typing import Dict, List, Optional
+
+from canonical_labels import normalize_label
+from config.settings import SETTINGS, load_expected_vitals, load_vocabulary
+from geometry_grouper import classify_cluster, cluster_by_label, is_numeric_text
+from pairing import pair_labels_to_values
+from pattern_filter import build_bp_composites, classify_header_pattern, is_id_code, has_no_cuff_indicator
+from roles import RawOCRBox, Role
+from units_status import VitalStatus, attach_unit, resolve_status
+from vocabulary_filter import classify_vocabulary
+
+
+@dataclass
+class FrameResult:
+    vitals: Dict[str, dict] = field(default_factory=dict)
+    chrome: List[str] = field(default_factory=list)
+    header: List[str] = field(default_factory=list)
+    unknown: List[RawOCRBox] = field(default_factory=list)
+
+
+def classify_frame(
+    raw_boxes: List[RawOCRBox],
+    frame_width: float,
+    frame_height: float,
+    vocabulary: dict = None,
+    expected_vitals: dict = None,
+) -> FrameResult:
+    vocabulary = vocabulary if vocabulary is not None else load_vocabulary()
+    expected_vitals = expected_vitals if expected_vitals is not None else load_expected_vitals()
+
+    cluster_distance = frame_width * SETTINGS.cluster_distance_ratio
+    pairing_max_distance = frame_width * SETTINGS.pairing_max_distance_ratio
+
+    remaining = list(raw_boxes)
+    chrome, header = [], []
+
+    def _pop(predicate):
+        keep, matched = [], []
+        for b in remaining:
+            (matched if predicate(b) else keep).append(b)
+        remaining[:] = keep
+        return matched
+
+    # 1. vocabulary CHROME/HEADER
+    for b in _pop(lambda b: classify_vocabulary(b.text, vocabulary) == Role.CHROME):
+        chrome.append(b.text)
+    for b in _pop(lambda b: classify_vocabulary(b.text, vocabulary) == Role.HEADER):
+        header.append(b.text)
+
+    # 2. date/time/NBP-Auto header patterns
+    for b in _pop(lambda b: classify_header_pattern(b.text)):
+        header.append(b.text)
+
+    # 4. vital label fuzzy match (ratio/mean-shaped text never counts as a
+    # label, even if it happens to fuzzy-match something - guards against a
+    # pathological alias collision).
+    label_boxes: Dict[str, RawOCRBox] = {}
+    raw_label_text: Dict[str, str] = {}
+    matched_label_boxes = []
+    for b in remaining:
+        stripped = b.text.strip()
+        if not stripped or is_numeric_text(stripped):
+            continue
+        canonical = normalize_label(b.text, expected_vitals)
+        if canonical is not None and canonical not in label_boxes:
+            label_boxes[canonical] = b
+            raw_label_text[canonical] = b.text
+            matched_label_boxes.append(b)
+    # NOTE: id()-based removal, not list.remove() - RawOCRBox is a frozen
+    # dataclass, so two OCR boxes with identical text/confidence/bbox compare
+    # equal and remove() would drop the wrong instance.
+    _matched_ids = {id(b) for b in matched_label_boxes}
+    remaining = [b for b in remaining if id(b) not in _matched_ids]
+
+    # 5. NBP/ABP/PAP-style composite values
+    composites, consumed_ids = build_bp_composites(remaining, label_boxes, vocabulary, cluster_distance)
+    remaining = [b for b in remaining if id(b) not in consumed_ids]
+
+    # 6. generic ID-code header fallback (runs AFTER label matching, so
+    # short mixed-alnum vital names are never caught here)
+    for b in _pop(lambda b: not is_numeric_text(b.text) and is_id_code(b.text)):
+        header.append(b.text)
+
+    # 3/7. NBP "No Cuff" status - checked against whatever free text is
+    # still around (works whether or not NBP has a label_box).
+    nbp_no_cuff = has_no_cuff_indicator(remaining) or has_no_cuff_indicator(raw_boxes)
+
+    # 7. geometry clustering + area-jump split (numeric candidates only;
+    # non-numeric leftovers, e.g. a stray "X", ride along in the same
+    # cluster bucket for units_status to inspect in step 9)
+    clusters = cluster_by_label(label_boxes, remaining, cluster_distance)
+    value_candidates: Dict[str, List[RawOCRBox]] = {}
+    limit_boxes: Dict[str, List[RawOCRBox]] = {}
+    for label, cluster_boxes in clusters.items():
+        skip_split = label in composites
+        values, limits = classify_cluster(cluster_boxes, SETTINGS.value_area_jump_ratio, skip_value_split=skip_split)
+        value_candidates[label] = values
+        limit_boxes[label] = limits
+
+    # 8. final capped pairing
+    paired_values, _unmatched = pair_labels_to_values(label_boxes, value_candidates, pairing_max_distance)
+
+    vitals: Dict[str, dict] = {}
+
+    for label, label_box in label_boxes.items():
+        cluster_boxes = clusters.get(label, [])
+        value_box = paired_values.get(label)
+        if label in composites:
+            vitals[label] = {
+                "value": composites[label], "unit": None,
+                "status": VitalStatus.OK.value, "raw_label": raw_label_text[label],
+            }
+            continue
+        status = resolve_status(value_box, cluster_boxes, no_cuff=(label == "NBP" and nbp_no_cuff))
+        unit = attach_unit(value_box, cluster_boxes, cluster_distance)
+        vitals[label] = {
+            "value": value_box.text.strip() if value_box is not None else None,
+            "unit": unit,
+            "status": status.value,
+            "raw_label": raw_label_text[label],
+        }
+
+    for label, composite_value in composites.items():
+        if label not in vitals:
+            vitals[label] = {
+                "value": composite_value, "unit": None,
+                "status": VitalStatus.OK.value, "raw_label": label,
+            }
+
+    if "NBP" not in vitals and nbp_no_cuff:
+        vitals["NBP"] = {"value": None, "unit": None, "status": VitalStatus.NO_CUFF.value, "raw_label": "NBP"}
+
+    # everything else: numeric boxes nobody claimed + all non-numeric leftovers
+    claimed_numeric_ids = set()
+    for boxes in value_candidates.values():
+        for b in boxes:
+            claimed_numeric_ids.add(id(b))
+    for boxes in limit_boxes.values():
+        for b in boxes:
+            claimed_numeric_ids.add(id(b))
+
+    unknown = [b for b in remaining if id(b) not in claimed_numeric_ids]
+
+    return FrameResult(vitals=vitals, chrome=chrome, header=header, unknown=unknown)

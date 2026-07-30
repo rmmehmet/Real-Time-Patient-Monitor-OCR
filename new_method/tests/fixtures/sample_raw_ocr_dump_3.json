@@ -1,0 +1,78 @@
+{
+  "frame_width": 1100,
+  "frame_height": 720,
+  "frames": [
+    {
+      "t": 131.13,
+      "boxes": [
+        {"text": "76U92", "confidence": 0.98, "bbox": [57, 4, 117, 22]},
+        {"text": "04:43PM", "confidence": 0.94, "bbox": [898, 4, 977, 22]},
+        {"text": "HR", "confidence": 1.00, "bbox": [854, 28, 886, 48]},
+        {"text": "81", "confidence": 1.00, "bbox": [902, 66, 986, 128]},
+        {"text": "Sp02", "confidence": 0.99, "bbox": [855, 168, 901, 189]},
+        {"text": "99", "confidence": 1.00, "bbox": [908, 208, 987, 266]},
+        {"text": "ABP", "confidence": 1.00, "bbox": [856, 306, 895, 327]},
+        {"text": "115/81", "confidence": 1.00, "bbox": [880, 358, 1008, 393]},
+        {"text": "MAP", "confidence": 1.00, "bbox": [862, 422, 896, 434]},
+        {"text": "90", "confidence": 0.99, "bbox": [943, 416, 968, 433]},
+        {"text": "etCO2", "confidence": 0.99, "bbox": [855, 447, 916, 466]},
+        {"text": "kPa", "confidence": 0.99, "bbox": [963, 448, 994, 465]},
+        {"text": "5.2", "confidence": 1.00, "bbox": [896, 485, 997, 548]},
+        {"text": "RR", "confidence": 1.00, "bbox": [863, 587, 883, 601]},
+        {"text": "13", "confidence": 1.00, "bbox": [931, 598, 959, 619]},
+        {"text": "Defib Panel", "confidence": 0.95, "bbox": [26, 679, 91, 697]},
+        {"text": "Start NIBP", "confidence": 0.96, "bbox": [208, 681, 269, 696]},
+        {"text": "Set Alarms", "confidence": 1.00, "bbox": [301, 682, 363, 698]},
+        {"text": "Mute Alarms", "confidence": 0.98, "bbox": [387, 684, 458, 695]}
+      ]
+    },
+    {
+      "t": 132.13,
+      "boxes": [
+        {"text": "76U92", "confidence": 0.98, "bbox": [57, 4, 117, 22]},
+        {"text": "04:43PM", "confidence": 0.94, "bbox": [898, 4, 977, 22]},
+        {"text": "HR", "confidence": 1.00, "bbox": [854, 28, 886, 48]},
+        {"text": "81", "confidence": 1.00, "bbox": [902, 66, 986, 128]},
+        {"text": "Sp02", "confidence": 0.99, "bbox": [855, 168, 901, 189]},
+        {"text": "99", "confidence": 1.00, "bbox": [908, 208, 987, 266]},
+        {"text": "ABP", "confidence": 1.00, "bbox": [856, 306, 895, 327]},
+        {"text": "114/80", "confidence": 1.00, "bbox": [880, 358, 1008, 393]},
+        {"text": "MAP", "confidence": 1.00, "bbox": [862, 422, 896, 434]},
+        {"text": "90", "confidence": 0.81, "bbox": [943, 416, 968, 433]},
+        {"text": "etCO2", "confidence": 0.99, "bbox": [855, 447, 916, 466]},
+        {"text": "kPa", "confidence": 0.99, "bbox": [963, 448, 994, 465]},
+        {"text": "5.2", "confidence": 1.00, "bbox": [896, 485, 997, 548]},
+        {"text": "RR", "confidence": 1.00, "bbox": [863, 587, 883, 601]},
+        {"text": "13", "confidence": 1.00, "bbox": [931, 598, 959, 619]},
+        {"text": "Defib Panel", "confidence": 0.95, "bbox": [26, 679, 91, 697]},
+        {"text": "Start NIBP", "confidence": 0.96, "bbox": [208, 681, 269, 696]},
+        {"text": "Set Alarms", "confidence": 1.00, "bbox": [301, 682, 363, 698]},
+        {"text": "Mute Alarms", "confidence": 0.98, "bbox": [387, 684, 458, 695]}
+      ]
+    },
+    {
+      "t": 133.13,
+      "boxes": [
+        {"text": "76U92", "confidence": 0.98, "bbox": [57, 4, 117, 22]},
+        {"text": "04:43PM", "confidence": 0.94, "bbox": [898, 4, 977, 22]},
+        {"text": "HR", "confidence": 1.00, "bbox": [854, 28, 886, 48]},
+        {"text": "81", "confidence": 1.00, "bbox": [902, 66, 986, 128]},
+        {"text": "Sp02", "confidence": 0.99, "bbox": [855, 168, 901, 189]},
+        {"text": "100", "confidence": 1.00, "bbox": [908, 208, 987, 266]},
+        {"text": "ABP", "confidence": 1.00, "bbox": [856, 306, 895, 327]},
+        {"text": "115/80", "confidence": 1.00, "bbox": [880, 358, 1008, 393]},
+        {"text": "MAP", "confidence": 1.00, "bbox": [862, 422, 896, 434]},
+        {"text": "06", "confidence": 1.00, "bbox": [943, 416, 968, 433]},
+        {"text": "etCO2", "confidence": 0.99, "bbox": [855, 447, 916, 466]},
+        {"text": "kPa", "confidence": 0.99, "bbox": [963, 448, 994, 465]},
+        {"text": "5.2", "confidence": 1.00, "bbox": [896, 485, 997, 548]},
+        {"text": "RR", "confidence": 1.00, "bbox": [863, 587, 883, 601]},
+        {"text": "13", "confidence": 1.00, "bbox": [931, 598, 959, 619]},
+        {"text": "Defib Panel", "confidence": 0.95, "bbox": [26, 679, 91, 697]},
+        {"text": "Start NIBP", "confidence": 0.96, "bbox": [208, 681, 269, 696]},
+        {"text": "Set Alarms", "confidence": 1.00, "bbox": [301, 682, 363, 698]},
+        {"text": "Mute Alarms", "confidence": 0.98, "bbox": [387, 684, 458, 695]}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,116 @@
+from roles import RawOCRBox
+from pattern_filter import (
+    classify_header_pattern, is_ratio_box, is_mean_box, is_id_code,
+    has_no_cuff_indicator, build_bp_composites,
+)
+from config.settings import load_vocabulary
+
+VOCAB = load_vocabulary()
+
+
+def test_datetime_header():
+    assert classify_header_pattern("3/28/2019 07:50AM") is True
+
+
+def test_nbp_auto_header():
+    assert classify_header_pattern("NBP Auto 1 min 07:49 AM") is True
+
+
+def test_time_only_header():
+    assert classify_header_pattern("04:43PM") is True
+
+
+def test_non_header_text():
+    assert classify_header_pattern("HR") is False
+    assert classify_header_pattern("130") is False
+
+
+def test_id_code():
+    assert is_id_code("76U92") is True
+    assert is_id_code("HR") is False       # pure alpha, no digit
+    assert is_id_code("130") is False      # pure digit, no letter
+    assert is_id_code("SpO2") is True      # NOTE: only ever called on
+    # leftover text AFTER vital-label matching already ran (see Task 10) -
+    # this function alone can't tell "SpO2" apart from a real ID code.
+
+
+def test_ratio_and_mean_boxes():
+    assert is_ratio_box("122/80") is True
+    assert is_ratio_box("HR") is False
+    assert is_mean_box("(94)") is True
+    assert is_mean_box("94") is False
+
+
+def test_no_cuff_indicator():
+    boxes = [RawOCRBox("xNBP No Cuff", 0.98, (5, 521, 296, 564))]
+    assert has_no_cuff_indicator(boxes) is True
+    assert has_no_cuff_indicator([RawOCRBox("HR", 1.0, (0, 0, 1, 1))]) is False
+
+
+def test_build_bp_composites_nbp_fixture1():
+    boxes = [
+        RawOCRBox("Sys.", 1.00, (11, 506, 57, 525)),
+        RawOCRBox("122/80", 1.00, (52, 495, 194, 536)),
+        RawOCRBox("(94)", 1.00, (89, 540, 168, 585)),
+    ]
+    composites, consumed = build_bp_composites(boxes, vital_label_boxes={}, vocabulary=VOCAB, cluster_distance=200.0)
+    assert composites == {"NBP": "122/80 (94)"}
+    assert len(consumed) == 3
+
+
+def test_build_bp_composites_abp_pap_fixture2():
+    abp_label = RawOCRBox("ABP", 1.00, (864, 226, 901, 246))
+    pap_label = RawOCRBox("PAP", 1.00, (864, 320, 900, 340))
+    boxes = [
+        RawOCRBox("125/84", 0.95, (921, 246, 1049, 279)),
+        RawOCRBox("(98)", 1.00, (935, 280, 1003, 321)),
+        RawOCRBox("24/10", 1.00, (941, 339, 1048, 372)),
+        RawOCRBox("(14)", 1.00, (936, 377, 1005, 413)),
+    ]
+    composites, consumed = build_bp_composites(
+        boxes, vital_label_boxes={"ABP": abp_label, "PAP": pap_label},
+        vocabulary=VOCAB, cluster_distance=192.0,
+    )
+    assert composites == {"ABP": "125/84 (98)", "PAP": "24/10 (14)"}
+    assert len(consumed) == 4
+
+
+def test_build_bp_composites_ratio_anchors_by_top_left_not_center():
+    """Regression (found by Task 10's fixture-2/3 integration tests): a BP ratio
+    box is drawn in a large font BELOW/RIGHT of its own label, so its own CENTER
+    is dragged down toward the NEXT row's label. With the real fixture-2 boxes,
+    "24/10" is center-nearest to "C.O" (110.0px) rather than "PAP" (115.4px);
+    by top-left-vs-label-center it is PAP (59.7px) vs C.O (160.8px). Same class
+    of bug as the one fixed in geometry_grouper.cluster_by_label in Task 7.
+    """
+    labels = {
+        "ABP": RawOCRBox("ABP", 1.00, (864, 226, 901, 246)),
+        "PAP": RawOCRBox("PAP", 1.00, (864, 320, 900, 340)),
+        # the neighbour column that makes center-to-center pick wrong:
+        "C.O": RawOCRBox("C.O", 0.76, (1084, 320, 1119, 340)),
+        "Tblood": RawOCRBox("Tblood", 1.00, (1085, 228, 1148, 246)),
+    }
+    boxes = [
+        RawOCRBox("125/84", 0.95, (921, 246, 1049, 279)),
+        RawOCRBox("24/10", 1.00, (941, 339, 1048, 372)),
+    ]
+    composites, _consumed = build_bp_composites(
+        boxes, vital_label_boxes=labels, vocabulary=VOCAB, cluster_distance=192.0,
+    )
+    assert composites == {"ABP": "125/84", "PAP": "24/10"}
+
+
+def test_build_bp_composites_ratio_prefers_own_label_over_label_below():
+    """Fixture 3: "115/81" sits between "ABP" (above) and "MAP" (below). Its
+    center is nearer MAP (83.6px vs ABP 90.4px) - which would hand the composite
+    to MAP and leave ABP with no value at all. Top-left resolves it to ABP.
+    """
+    labels = {
+        "ABP": RawOCRBox("ABP", 1.00, (856, 306, 895, 327)),
+        "MAP": RawOCRBox("MAP", 1.00, (862, 422, 896, 434)),
+    }
+    boxes = [RawOCRBox("115/81", 1.00, (880, 358, 1008, 393))]
+    composites, _consumed = build_bp_composites(
+        boxes, vital_label_boxes=labels, vocabulary=VOCAB, cluster_distance=165.0,
+    )
+    assert composites == {"ABP": "115/81"}

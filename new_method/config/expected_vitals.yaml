@@ -1,0 +1,27 @@
+# canonical_isim: [bilinen yazım varyasyonları/alias'lar, hepsi lowercase]
+# Yeni monitör markası eklerken: mevcut vital'in YENİ bir bozuk-yazım
+# varyantını gördüysen buraya ekle; TAMAMEN yeni bir vital ise yeni bir
+# üst-seviye anahtar ekle. Kod değişikliği GEREKMEZ.
+vitals:
+  HR: [hr, heart rate]
+  Pulse: [pulse]
+  SpO2: [spo2, sp02, sp0z, spoz]
+  etCO2: [etco2, etco7, et co2, etc02]
+  # NOT: bazı monitörler solunum hızını "awRR", bazıları sade "RR" olarak
+  # gösteriyor (bkz. fixture 3 / README "RR vs awRR" notu). Burada BİLİNÇLİ
+  # olarak aynı vital altında birleştirildi - eğer ileride "RR" gerçekten
+  # farklı bir ölçüm anlamına gelen bir monitör markası eklenirse, bu alias
+  # oradan ÇIKARILIP ayrı bir üst-seviye "RR" vital'i açılmalı.
+  awRR: [awrr, rr]
+  Tperi: [tperi, t peri]
+  NBP: [nbp]
+  imCO2: [imco2, imc02]
+  ABP: [abp]
+  Tblood: [tblood]
+  PAP: [pap]
+  C.O: [c.o, co]
+  MAP: [map]
+  etNO: [etno, et no]
+  etO2: [eto2, et o2]
+  nN2O: [nn2o, nn20]
+  inO2: [ino2, in o2]
