@@ -11,6 +11,7 @@ directly instead of PaddleOCR's single `ocr()` call, which offers no hook to
 intercept boxes between the two stages.
 """
 
+import threading
 from contextlib import nullcontext
 from typing import Dict, List, NamedTuple, Optional, Tuple
 import numpy as np
@@ -70,6 +71,18 @@ class PaddleOCRBackend(OCRBackend):
         self._engine = self._create_engine(
             PaddleOCR, lang, use_angle_cls, rec_batch_num, det_db_unclip_ratio, det_db_box_thresh
         )
+        # self._engine.text_detector was always producer-thread-only before
+        # read_text_in_region() (screen_tracker's alarm-limit extraction)
+        # started calling it from the consumer thread too - confirmed on
+        # real hardware that Paddle's inference predictor is NOT safe to
+        # call concurrently from two threads on the same object
+        # (PreconditionNotMetError: "Tensor holds no memory", corrupting the
+        # producer's in-flight detection). This lock serializes every
+        # text_detector() call regardless of which thread makes it;
+        # read_text_in_region() only runs rarely (once per reference build,
+        # not per-frame), so it adds no meaningful contention to the
+        # producer's per-frame hot path.
+        self._detector_lock = threading.Lock()
         self._detect_profiler = None
         self._recognize_profiler = None
         self._roi_value_area_ratio = roi_value_area_ratio
@@ -136,7 +149,8 @@ class PaddleOCRBackend(OCRBackend):
         # Detection only (no cls/rec yet) - calling text_detector directly
         # (instead of PaddleOCR's single ocr() call) is what gives ROI Merge
         # a place to sit between detection and recognition.
-        dt_boxes, _ = self._engine.text_detector(image)
+        with self._detector_lock:
+            dt_boxes, _ = self._engine.text_detector(image)
         if dt_boxes is None or len(dt_boxes) == 0:
             return _PendingRecognition(dt_boxes, [], [], [], {})
 
@@ -303,6 +317,62 @@ class PaddleOCRBackend(OCRBackend):
             if confidence >= drop_score:
                 out[idx] = (text, confidence)
         return out
+
+    def read_text_in_region(
+        self, raw_image: np.ndarray, x1: float, y1: float, x2: float, y2: float,
+    ) -> List[Tuple[list, str, float]]:
+        """One-off helper for alarm-limit extraction (see
+        screen_tracker.py's try_build_reference/_find_limits_between/
+        _find_nbp_limits): crops [y1:y2, x1:x2] from raw_image and runs
+        this backend's own detector+recognizer on just that small window -
+        cheap (a handful of boxes in a tiny crop, not a full-frame pass).
+        Returns (quad_in_full_frame_coords, text, confidence) tuples,
+        ordered top-to-bottom by the quad's topmost y - callers that expect
+        a fixed reading order (e.g. "the higher alarm threshold is always
+        rendered above the lower one") rely on this ordering rather than
+        re-sorting themselves. Runs on the consumer thread but only rarely
+        (once per reference build, not per-frame) - the same
+        `_detector_lock` `detect_and_crop()` uses protects this call from
+        racing the producer thread's own concurrent `text_detector()` call.
+        """
+        frame_height, frame_width = raw_image.shape[:2]
+        wx1 = max(0, int(x1))
+        wy1 = max(0, int(y1))
+        wx2 = min(frame_width, int(x2))
+        wy2 = min(frame_height, int(y2))
+        if wx2 <= wx1 or wy2 <= wy1:
+            return []
+        window = raw_image[wy1:wy2, wx1:wx2]
+
+        with self._detector_lock:
+            dt_boxes, _ = self._engine.text_detector(window)
+        if dt_boxes is None or len(dt_boxes) == 0:
+            return []
+
+        det_box_type = getattr(getattr(self._engine, "args", None), "det_box_type", "quad")
+        get_rotate_crop_image, get_minarea_rect_crop = self._crop_functions_thread_safe()
+        crops = []
+        for quad in dt_boxes:
+            crop = (
+                get_minarea_rect_crop(window, quad)
+                if det_box_type == "poly"
+                else get_rotate_crop_image(window, quad)
+            )
+            crops.append(crop)
+
+        rec_res, _ = self._engine.text_recognizer(crops)
+        drop_score = getattr(self._engine, "drop_score", 0.0)
+
+        results = []
+        for quad, rec_result in zip(dt_boxes, rec_res):
+            text, confidence = rec_result[0], rec_result[1]
+            if confidence < drop_score:
+                continue
+            full_frame_quad = [[float(x) + wx1, float(y) + wy1] for x, y in quad]
+            results.append((full_frame_quad, text, confidence))
+
+        results.sort(key=lambda item: min(point[1] for point in item[0]))
+        return results
 
     def _crop_functions(self):
         """Returns PaddleOCR's (get_rotate_crop_image, get_minarea_rect_crop),

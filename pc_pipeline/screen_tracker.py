@@ -78,18 +78,31 @@ def match_label_to_expected(
 class LabelEntry:
     """One tracked vital's stored geometry: where its label sat (used by
     verify_reference()'s position-tolerance check) and where its value sat
-    (re-cropped every tracking frame by read_tracking_frame())."""
+    (re-cropped every tracking frame by read_tracking_frame()). high_limit/
+    low_limit are the monitor's own alarm thresholds for this vital - read
+    ONCE from the small dim numbers between the label and the value at
+    reference-build time (see _find_limits_between()) and treated as fixed
+    for the rest of the session (operators rarely change them mid-monitoring,
+    and re-reading every frame would cost a detector+recognizer call for no
+    real benefit)."""
     label_box: BBox
     value_box: BBox
+    high_limit: Optional[float] = None
+    low_limit: Optional[float] = None
 
 
 @dataclass
 class NbpEntry:
     """NBP never forms a geometric label:value pair (its reading is
     regex-extracted from up to two unpaired boxes) - tracked separately
-    from `ScreenReference.labels`."""
+    from `ScreenReference.labels`. high_limit/low_limit are NBP's own alarm
+    thresholds (systolic), read once from the region to the LEFT of the
+    "Sys." box - a different geometric rule than every other vital's
+    between-label-and-value layout (see _find_nbp_limits())."""
     sys_box: Optional[BBox] = None
     mean_box: Optional[BBox] = None
+    high_limit: Optional[float] = None
+    low_limit: Optional[float] = None
 
 
 @dataclass
@@ -201,11 +214,217 @@ def _pad_box_horizontally(box: BBox) -> BBox:
     return padded
 
 
+def _bbox_extent(box: BBox) -> Tuple[float, float, float, float]:
+    """(x1, y1, x2, y2) axis-aligned bounding rect of a quad."""
+    xs = [p[0] for p in box]
+    ys = [p[1] for p in box]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def _parse_limit_number(text: str) -> Optional[float]:
+    """Alarm-limit text is a BARE number (int or one-decimal float, e.g.
+    "130", "101.0") - requires the whole (whitespace-trimmed) string to be
+    just digits and an optional single decimal point, rather than
+    stripping non-digit characters out of a longer string. A label like
+    "SpO2"/"etCO2" contains a real digit itself - stripping letters out of
+    it would misparse it as the number "2", which previously corrupted
+    results (confirmed on real footage: SpO2's limits came back as
+    high=2.0 instead of high=100.0). Returns None for anything that isn't
+    purely numeric.
+    """
+    stripped = text.strip()
+    if not re.fullmatch(r"\d+(\.\d+)?", stripped):
+        return None
+    try:
+        return float(stripped)
+    except ValueError:
+        return None
+
+
+def _filter_small_number_results(results, reference_height: float):
+    """Keeps only recognized numbers whose OWN box is clearly smaller than
+    `reference_height` (the big value's box height) - a small alarm-limit
+    number is comparable in size to the label's font, nowhere near as tall
+    as the big current-value digits. Without this, a search window that
+    overlaps into the value's own (padded) box can re-detect the big value
+    itself and misparse it as a "limit". Also requires high confidence
+    (>=0.85) - confirmed on real footage that a wide-enough search window
+    can catch a low-confidence partial misread (e.g. a stray "4" at 0.51
+    confidence from the footer button row) that still happens to parse as
+    a clean number; alarm limits are safety-relevant, so a borderline read
+    should be dropped rather than risk a false alarm. Returns a list of
+    (parsed_float, box) tuples, in the same top-to-bottom order
+    read_text_in_region already provides - the box is kept (not just the
+    parsed number) so the caller can also learn WHERE the limit digits sit,
+    to keep the tracked value_box from overlapping them (see
+    _find_limits_between).
+    """
+    kept = []
+    for box, text, conf in results:
+        if conf < 0.85:
+            continue
+        parsed = _parse_limit_number(text)
+        if parsed is None:
+            continue
+        box_height = max(p[1] for p in box) - min(p[1] for p in box)
+        if reference_height > 0 and box_height > reference_height * 0.6:
+            continue
+        kept.append((parsed, box))
+    return kept
+
+
+def _max_right_x(kept: List[Tuple[float, BBox]]) -> Optional[float]:
+    """Rightmost x-coordinate among a set of (parsed_float, box) results, or
+    None if empty - used to learn how far right a vital's alarm-limit
+    digits extend, so the tracked value_box can be clipped to start after
+    them (see _find_limits_between/_find_nbp_limits)."""
+    if not kept:
+        return None
+    return max(max(p[0] for p in box) for _parsed, box in kept)
+
+
+def _high_low_from_numbers(numbers: List[float]) -> Tuple[Optional[float], Optional[float]]:
+    """Only trusts a (high, low) pair if BOTH were found - a single number
+    on its own could be either the high or the low limit (there's no way
+    to tell which one is missing), so guessing would risk silently
+    assigning it to the wrong side. Confirmed on real footage: NBP's
+    search sometimes only finds one of its two limits, and guessing it was
+    "high" produced a false HIGH alarm once the real (much larger) high
+    limit was compared against instead. Returns (None, None) unless at
+    least two numbers were found, in which case the first two (already
+    top-to-bottom ordered by the caller) are (high, low)."""
+    if len(numbers) < 2:
+        return None, None
+    return numbers[0], numbers[1]
+
+
+_LIMIT_TO_VALUE_MARGIN_PX = 6.0
+# Confirmed on real footage (awRR, "MH Vitals.mp4"): the value_box built for
+# a vital can end up wide enough to ALSO cover its own small alarm-limit
+# numbers sitting immediately to its left (e.g. "30"/"8" bleeding into the
+# same crop as the big "16") - since that same value_box is re-cropped and
+# recognized as a single line EVERY tracking frame (read_tracking_frame),
+# the limit digits and the real value get fed to the recognizer together,
+# producing a garbled merge (observed: "16" -> "416") that then trips a
+# false alarm. This margin is the small gap kept between the limit digits'
+# own right edge and the clipped value_box's new left edge - just enough to
+# not immediately re-touch them, not a generous safety zone.
+
+
+def _clip_box_left(box: BBox, min_x: float) -> BBox:
+    """Pushes any corner whose x sits left of `min_x` rightward to `min_x`,
+    leaving y and any corner already at/right of `min_x` untouched - trims
+    a value/sys box away from a neighboring alarm-limit number's own
+    footprint once that footprint's right edge is known (see
+    _LIMIT_TO_VALUE_MARGIN_PX)."""
+    return [[max(x, min_x), y] for x, y in box]
+
+
+def _find_limits_between(
+    backend, frame, label_box: BBox, value_box: BBox
+) -> Tuple[Optional[float], Optional[float], Optional[float]]:
+    """Reads the two small alarm-limit numbers that sit near a vital's label
+    and its value (e.g. HR: "HR" label, then "130"/"50", then the big
+    "123"). Searches generously - from the label's own TOP down through
+    half the value's height - rather than trusting an exact gap between
+    label_box.y2 and value_box.y1: `det_db_unclip_ratio` (see
+    paddle_backend.py, deliberately large to stabilize thin label glyphs)
+    pads BOTH boxes generously, so that gap can shrink to nothing or even
+    invert (confirmed on real footage: value_box's own padded top can sit
+    ABOVE label_box's padded bottom). Runs the backend's own
+    detector+recognizer on just that window (see
+    PaddleOCRBackend.read_text_in_region) - never a VLM. Filters out
+    anything whose box is nearly as tall as the value itself (see
+    _filter_small_number_results) so overlapping into the value's box
+    doesn't misparse the current reading as a limit. Returns (high_limit,
+    low_limit, limit_right_edge) - read_text_in_region orders top-to-bottom,
+    matching how this monitor always renders the higher threshold above the
+    lower one; high_limit/low_limit are None if nothing parseable survived
+    filtering. limit_right_edge is the rightmost x any surviving limit digit
+    reached (None if none survived) - the caller uses it to clip
+    entry.value_box away from this same footprint, since that box is
+    reused as-is for every tracking-frame read afterwards and confirmed on
+    real footage to otherwise sometimes recognize the limit digits merged
+    into the value (e.g. awRR's "16" misread as "416").
+    """
+    lx1, ly1, lx2, ly2 = _bbox_extent(label_box)
+    vx1, vy1, vx2, vy2 = _bbox_extent(value_box)
+    value_height = vy2 - vy1
+    # X-range: the label's OWN extent only (not unioned with value_box,
+    # which _pad_box_horizontally already stretched wide) - confirmed on
+    # real footage that the wider union window bleeds into a neighboring
+    # vital's text when two fields sit close together (e.g. awRR's window
+    # picking up "Tperi"/"101.0" from the adjacent field).
+    label_width = lx2 - lx1
+    margin = label_width * 0.3
+    win_x1, win_x2 = lx1 - margin, lx2 + margin
+    win_y1 = ly1
+    win_y2 = vy1 + value_height * 0.65
+    if win_y2 <= win_y1:
+        win_y2 = win_y1 + max(value_height * 0.5, (ly2 - ly1) * 3, 20.0)
+    print(
+        f"[alarm-limits][debug] label_box=({lx1:.0f},{ly1:.0f},{lx2:.0f},{ly2:.0f}) "
+        f"value_box=({vx1:.0f},{vy1:.0f},{vx2:.0f},{vy2:.0f}) "
+        f"search_window=({win_x1:.0f},{win_y1:.0f},{win_x2:.0f},{win_y2:.0f})"
+    )
+    results = backend.read_text_in_region(frame, win_x1, win_y1, win_x2, win_y2)
+    print(f"[alarm-limits][debug] raw OCR results in window: {[(text, round(conf, 2)) for _box, text, conf in results]}")
+    kept = _filter_small_number_results(results, value_height)
+    high, low = _high_low_from_numbers([parsed for parsed, _box in kept])
+    return high, low, _max_right_x(kept)
+
+
+def _find_nbp_limits(
+    backend, frame, sys_box: BBox
+) -> Tuple[Optional[float], Optional[float], Optional[float]]:
+    """NBP's alarm limits (e.g. 160/90) - unlike every other vital, NBP has
+    no separate geometric label box (see NbpEntry/_build_nbp_reading: its
+    reading is regex-extracted from the "Sys.138/83" text itself), so there
+    is no "between label and value" gap to search. `sys_box` here is the
+    UNPADDED box straight from confident_boxes (try_build_reference passes
+    the raw box, not the already horizontally-padded nbp.sys_box).
+
+    Confirmed on a real close-up screenshot: "160" sits immediately to the
+    LEFT of "138/83", vertically WITHIN sys_box's own row (not above or
+    below it) - and "90" sits one row further down, immediately left of the
+    separate "(101)" mean reading (i.e. below sys_box, in the same band
+    _find_nbp_limits used to search alone). Earlier attempts searching
+    "to the left of the padded box" or "one box-width to the left of the
+    unpadded box" both undershot because sys_box's own left edge already
+    sits near the frame's left edge - there wasn't room for a margin-based
+    search. This instead searches ONE region spanning from the frame's own
+    left edge (x=0) through sys_box's right edge, covering sys_box's own
+    row AND a band below it for the second line - wide enough to contain
+    both "160" and "90" (and "Sys."/"138/83"/"(101)" too, but those are
+    harmless here: _parse_limit_number's strict bare-digit match already
+    rejects "138/83" (has a "/") and "(101)" (has parens), so widening the
+    window to include them doesn't risk misparsing them as limits).
+    Returns (high_limit, low_limit, limit_right_edge), same top-to-bottom
+    ordering and same clipping use as _find_limits_between() - the caller
+    clips nbp.sys_box away from this footprint too, same reasoning.
+    """
+    x1, y1, x2, y2 = _bbox_extent(sys_box)
+    height = y2 - y1
+    win_x1, win_y1 = 0.0, y1
+    win_y2 = y2 + height * 2.0
+    print(
+        f"[alarm-limits][debug] NBP sys_box=({x1:.0f},{y1:.0f},{x2:.0f},{y2:.0f}) "
+        f"search_window=({win_x1:.0f},{win_y1:.0f},{x2:.0f},{win_y2:.0f})"
+    )
+    results = backend.read_text_in_region(frame, win_x1, win_y1, x2, win_y2)
+    print(f"[alarm-limits][debug] raw OCR results in NBP window: {[(text, round(conf, 2)) for _box, text, conf in results]}")
+    kept = _filter_small_number_results(results, height)
+    high, low = _high_low_from_numbers([parsed for parsed, _box in kept])
+    return high, low, _max_right_x(kept)
+
+
 def try_build_reference(
     confident_boxes: Dict[int, Tuple[BBox, str, float]],
     confident_pairs: Sequence[Tuple[int, int]],
     expected_labels: Sequence[str],
     similarity_threshold: float,
+    backend=None,
+    frame=None,
 ) -> Optional[ScreenReference]:
     """Called after a full recognize() while state.mode == "cold". Builds a
     ScreenReference the first time every entry in expected_labels is
@@ -214,6 +433,14 @@ def try_build_reference(
     incomplete this frame (deliberately not "close enough" - see design's
     reference-creation gate: an unstable startup must never lock in a bad
     reference).
+
+    `backend`/`frame` are optional (existing callers/tests that don't pass
+    them keep working unchanged, just without alarm limits): when both are
+    given and the reference is about to succeed, each label's high_limit/
+    low_limit is read ONCE here (see _find_limits_between/_find_nbp_limits)
+    and cached on the built ScreenReference for the rest of the session -
+    never re-read every tracking frame, since alarm thresholds don't change
+    on their own.
     """
     labels: Dict[str, LabelEntry] = {}
     for label_idx, value_idx in confident_pairs:
@@ -227,9 +454,11 @@ def try_build_reference(
             labels[matched] = LabelEntry(label_box=label_box, value_box=padded_value_box)
 
     nbp = NbpEntry()
+    raw_sys_box = None  # unpadded - see _find_nbp_limits' own note on why padding breaks its search window
     if "NBP" in expected_labels:
         for _box_idx, (box, text, _conf) in confident_boxes.items():
             if nbp.sys_box is None and _SYS_KEYWORD_RE.search(text) and _SYS_DIA_RE.search(text):
+                raw_sys_box = box
                 nbp.sys_box = _pad_box_horizontally(box)
             if nbp.mean_box is None and _MEAN_RE.search(text):
                 nbp.mean_box = _pad_box_horizontally(box)
@@ -242,7 +471,68 @@ def try_build_reference(
     if "NBP" in expected_labels and nbp.sys_box is None:
         return None
 
+    if backend is not None and frame is not None:
+        for label, entry in labels.items():
+            try:
+                entry.high_limit, entry.low_limit, limit_right_edge = _find_limits_between(
+                    backend, frame, entry.label_box, entry.value_box
+                )
+                print(f"[alarm-limits] {label}: high={entry.high_limit} low={entry.low_limit}")
+                if limit_right_edge is not None:
+                    clip_x = limit_right_edge + _LIMIT_TO_VALUE_MARGIN_PX
+                    box_right = max(p[0] for p in entry.value_box)
+                    if clip_x < box_right:
+                        entry.value_box = _clip_box_left(entry.value_box, clip_x)
+            except Exception as exc:
+                print(f"[alarm-limits] {label} okuma basarisiz, bu vital icin alarm devre disi: {exc}")
+        if raw_sys_box is not None:
+            try:
+                nbp.high_limit, nbp.low_limit, limit_right_edge = _find_nbp_limits(backend, frame, raw_sys_box)
+                print(f"[alarm-limits] NBP: high={nbp.high_limit} low={nbp.low_limit}")
+                if limit_right_edge is not None:
+                    clip_x = limit_right_edge + _LIMIT_TO_VALUE_MARGIN_PX
+                    box_right = max(p[0] for p in nbp.sys_box)
+                    if clip_x < box_right:
+                        nbp.sys_box = _clip_box_left(nbp.sys_box, clip_x)
+            except Exception as exc:
+                print(f"[alarm-limits] NBP okuma basarisiz, NBP alarm devre disi: {exc}")
+
     return ScreenReference(labels=labels, nbp=nbp, created_at=time.time())
+
+
+def check_alarms(reference: ScreenReference, vitals: Dict[str, str]) -> Dict[str, str]:
+    """Simple threshold comparison - for each tracked vital with both a
+    parseable current value (from `vitals`, e.g. backend.last_vitals) and a
+    known high_limit/low_limit, returns {label: "HIGH"|"LOW"} for whichever
+    are out of range. A vital missing from `vitals`, or whose limits were
+    never successfully read (see try_build_reference), is silently skipped -
+    not an error. NBP is special-cased: its vitals string looks like
+    "138/83 (104)" - the alarm-relevant reading is the systolic number
+    before the "/".
+    """
+    alarms: Dict[str, str] = {}
+    for label, entry in reference.labels.items():
+        if label not in vitals:
+            continue
+        value = _parse_limit_number(vitals[label])
+        if value is None:
+            continue
+        if entry.high_limit is not None and value > entry.high_limit:
+            alarms[label] = "HIGH"
+        elif entry.low_limit is not None and value < entry.low_limit:
+            alarms[label] = "LOW"
+
+    if "NBP" in vitals and (reference.nbp.high_limit is not None or reference.nbp.low_limit is not None):
+        match = _SYS_DIA_RE.search(vitals["NBP"])
+        if match:
+            sys_value = _parse_limit_number(match.group(0).split("/")[0])
+            if sys_value is not None:
+                if reference.nbp.high_limit is not None and sys_value > reference.nbp.high_limit:
+                    alarms["NBP"] = "HIGH"
+                elif reference.nbp.low_limit is not None and sys_value < reference.nbp.low_limit:
+                    alarms["NBP"] = "LOW"
+
+    return alarms
 
 
 def verify_reference(

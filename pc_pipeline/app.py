@@ -12,6 +12,7 @@ import threading
 import time
 
 import cv2
+import numpy as np
 
 from config import ACTIVE_CHANNELS_DEFAULT, KEY_TO_CHANNEL, OCRConfig
 from ocr_backend import get_backend
@@ -60,7 +61,7 @@ def _decide_frame_kind(tracker_state, interval_sec):
     return "full", None
 
 
-def _maybe_build_reference(backend, tracker_state, config):
+def _maybe_build_reference(backend, frame, tracker_state, config):
     """Called after every full recognize() while tracking is enabled - a
     no-op unless backend.last_confident_boxes/.last_confident_pairs (this
     frame's full detect+recognize output) satisfy screen_tracker's
@@ -70,6 +71,10 @@ def _maybe_build_reference(backend, tracker_state, config):
     re-entered tracking mode - without this check it would rebuild+re-lock
     a reference anyway, resetting last_check_time earlier than the design's
     "only while state.mode == 'cold'" gate intends (finding 6).
+
+    Passes backend/frame through to try_build_reference() so it can read
+    each vital's alarm high_limit/low_limit once, right as the reference is
+    built (see screen_tracker.py's _find_limits_between/_find_nbp_limits).
     """
     mode, _reference, _seconds_since_check = tracker_state.snapshot()
     if mode != "cold":
@@ -79,9 +84,63 @@ def _maybe_build_reference(backend, tracker_state, config):
         backend.last_confident_pairs,
         config.expected_labels,
         config.label_similarity_threshold,
+        backend=backend,
+        frame=frame,
     )
     if reference is not None:
         tracker_state.set_tracking(reference)
+
+
+def _check_alarms(tracker_state, backend):
+    """Returns {label: "HIGH"|"LOW"} for the current frame - a no-op ({})
+    if there's no reference yet, or no vitals have been read yet, or a
+    given label's high_limit/low_limit were never successfully read (see
+    try_build_reference). Simple threshold comparison - see
+    screen_tracker.check_alarms()."""
+    if tracker_state is None:
+        return {}
+    _mode, reference, _seconds_since_check = tracker_state.snapshot()
+    if reference is None:
+        return {}
+    vitals = getattr(backend, "last_vitals", None)
+    if not vitals:
+        return {}
+    return screen_tracker.check_alarms(reference, vitals)
+
+
+def _current_limits(tracker_state):
+    """Returns {label: (low_limit, high_limit)} from the current reference
+    (empty dict if there's no reference yet) - printed every frame alongside
+    Vitals so it's easy to see live whether alarm-limit extraction actually
+    found the right numbers (see screen_tracker.try_build_reference's own
+    one-time [alarm-limits] print at reference-build time for the same
+    check)."""
+    if tracker_state is None:
+        return {}
+    _mode, reference, _seconds_since_check = tracker_state.snapshot()
+    if reference is None:
+        return {}
+    limits = {label: (entry.low_limit, entry.high_limit) for label, entry in reference.labels.items()}
+    if reference.nbp.high_limit is not None or reference.nbp.low_limit is not None:
+        limits["NBP"] = (reference.nbp.low_limit, reference.nbp.high_limit)
+    return limits
+
+
+def _draw_alarms(output, reference, alarms):
+    """Draws a red rectangle around each alarmed label's tracked box -
+    reference.labels[label].value_box for the 6 simple vitals, or
+    reference.nbp.sys_box for NBP (its own geometric special case, see
+    screen_tracker.NbpEntry)."""
+    for label in alarms:
+        if label == "NBP":
+            box = reference.nbp.sys_box
+        else:
+            entry = reference.labels.get(label)
+            box = entry.value_box if entry is not None else None
+        if box is None:
+            continue
+        points = np.array(box, dtype=np.int32)
+        cv2.polylines(output, [points], isClosed=True, color=(0, 0, 255), thickness=3)
 
 
 def _recognize_tracking(backend, frame, reference, profiler):
@@ -190,6 +249,7 @@ def run(config: OCRConfig) -> None:
     run_start = time.time()
     writer = None
     output = None
+    alarms = {}
 
     pause_event = threading.Event()
     stop_event = threading.Event()
@@ -228,7 +288,7 @@ def run(config: OCRConfig) -> None:
                         if kind == "full":
                             output, _results = pipeline.recognize(frame, payload, consumer_profiler)
                             if tracker_state is not None:
-                                _maybe_build_reference(backend, tracker_state, config)
+                                _maybe_build_reference(backend, frame, tracker_state, config)
                         elif kind == "tracking":
                             output, _results = _recognize_tracking(backend, frame, payload, consumer_profiler)
                         else:  # "verify"
@@ -237,6 +297,12 @@ def run(config: OCRConfig) -> None:
                             )
                     else:
                         output = frame.copy()
+
+                    alarms = _check_alarms(tracker_state, backend)
+                    if alarms and tracker_state is not None:
+                        _mode, reference, _seconds_since_check = tracker_state.snapshot()
+                        if reference is not None:
+                            _draw_alarms(output, reference, alarms)
 
                 # Computed every iteration regardless of `paused` - only the
                 # displayed string differs.
@@ -257,6 +323,11 @@ def run(config: OCRConfig) -> None:
                     # last_vitals is the clean {label: value} reading (see roi_merge/), printed to verify it.
                     if getattr(backend, "last_vitals", None):
                         print(f"Vitals: {backend.last_vitals}")
+                    limits = _current_limits(tracker_state)
+                    if limits:
+                        print(f"Limits: {limits}")
+                    if alarms:
+                        print(f"Alarms: {alarms}")
 
                 if config.display:
                     if output is not None:
