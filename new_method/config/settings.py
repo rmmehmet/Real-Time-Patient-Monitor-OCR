@@ -79,6 +79,17 @@ class Settings:
     # tolerant of OCR noise) for the layout to be judged unchanged.
     label_match_quorum_ratio: float = 0.7
 
+    # --- Faz C: core/screen_state_classifier.py ---
+    # How many CONSECUTIVE verify-quorum failures (screen_tracker.
+    # ReferenceLossTracker.on_verify_failed) before the screen-state LLM
+    # classifier is triggered. Expressed as a cycle COUNT, not a fixed
+    # second value, so the effective wall-clock threshold
+    # (verify_interval_sec * persistent_loss_cycles, ~15s at defaults)
+    # automatically stays proportional if verify_interval_sec is ever
+    # retuned - a single lost verify is expected noise (a stale label
+    # briefly misreading), only a PERSISTENT loss is worth the LLM's cost.
+    persistent_loss_cycles: int = 3
+
 
 SETTINGS = Settings()
 

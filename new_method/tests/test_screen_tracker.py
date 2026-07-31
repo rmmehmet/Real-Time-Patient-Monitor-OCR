@@ -3,7 +3,7 @@ from role_classifier import classify_frame
 from screen_tracker import (
     ScreenReference, ScreenTrackerState, try_build_reference,
     read_tracking_frame, extend_or_verify_reference,
-    _growth_direction, _pad_bbox_directional,
+    _growth_direction, _pad_bbox_directional, ReferenceLossTracker,
 )
 from tests.fixture_loader import load_fixture
 from config.settings import load_vocabulary, load_expected_vitals
@@ -345,3 +345,67 @@ def test_try_build_reference_pads_value_box_away_from_its_label():
     assert (x1, y1) == (928, 102)  # label-facing side untouched
     assert x2 == 1061 + 50  # grew away from the label by 0.5 * height
     assert y2 == 202
+
+
+def test_screen_tracker_state_starts_with_no_known_layout():
+    state = ScreenTrackerState()
+    assert state.last_known_layout is None
+
+
+def test_screen_tracker_state_last_known_layout_survives_set_cold():
+    from roles import ScreenLayout
+
+    state = ScreenTrackerState()
+    layout = ScreenLayout(vitals=frozenset({"HR"}), paused=False)
+    state.last_known_layout = layout
+    state.set_cold()
+    assert state.last_known_layout is layout  # NOT reset - see this field's own comment
+
+
+def test_screen_tracker_state_last_known_layout_survives_set_tracking():
+    from roles import ScreenLayout
+
+    state = ScreenTrackerState()
+    layout = ScreenLayout(vitals=frozenset({"HR"}), paused=False)
+    state.last_known_layout = layout
+    state.set_tracking(ScreenReference())
+    assert state.last_known_layout is layout
+
+
+def test_reference_loss_tracker_does_not_trigger_below_threshold():
+    tracker = ReferenceLossTracker(persistent_loss_cycles=3)
+    assert tracker.on_verify_failed() is False
+    assert tracker.on_verify_failed() is False
+
+
+def test_reference_loss_tracker_triggers_at_threshold():
+    tracker = ReferenceLossTracker(persistent_loss_cycles=3)
+    tracker.on_verify_failed()
+    tracker.on_verify_failed()
+    assert tracker.on_verify_failed() is True
+
+
+def test_reference_loss_tracker_keeps_triggering_past_threshold():
+    tracker = ReferenceLossTracker(persistent_loss_cycles=1)
+    assert tracker.on_verify_failed() is True
+    assert tracker.on_verify_failed() is True  # still persistent, still True
+
+
+def test_reference_loss_tracker_reset_by_rebuild():
+    tracker = ReferenceLossTracker(persistent_loss_cycles=2)
+    tracker.on_verify_failed()
+    tracker.on_reference_rebuilt()
+    assert tracker.on_verify_failed() is False  # counter restarted from 0
+
+
+def test_screen_tracker_state_owns_a_reference_loss_tracker():
+    state = ScreenTrackerState()
+    assert isinstance(state.reference_loss_tracker, ReferenceLossTracker)
+
+
+def test_screen_tracker_state_set_tracking_resets_the_loss_tracker():
+    state = ScreenTrackerState()
+    state.reference_loss_tracker.on_verify_failed()
+    state.reference_loss_tracker.on_verify_failed()
+    state.set_tracking(ScreenReference())
+    assert state.reference_loss_tracker.on_verify_failed() is False  # restarted from 0

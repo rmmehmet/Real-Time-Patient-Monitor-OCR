@@ -8,9 +8,12 @@ ground-truth CSV'ye karşı value/label benchmark'ı çalıştırılmış durumd
 
 **Faz B** kapsamı (bu bölümün altında belgelendi): ekran değişikliği tespiti
 (screen tracking performans katmanı - `core/screen_tracker.py`), producer/
-consumer thread mimarisi, ve Florence-2 VLM cold-start ipucu
-(`core/bootstrap_vlm.py`, deneysel/opsiyonel). Alarm-event mantığı hâlâ
-kapsam dışı - bu ayrı, gelecekteki bir proje.
+consumer thread mimarisi.
+
+**Faz C** kapsamı: alarm banner + screen/layout/pause değişikliği tespiti
+(`core/screen_events.py`) ve, referans kaybı ısrarla sürerse, metin-tabanlı
+küçük bir LLM (RKLLM, Qwen2.5-0.5B-Instruct) ile ekran-durumu sınıflandırması
+(`core/screen_state_classifier.py`) - bkz. aşağıdaki "Faz C" bölümü.
 
 ## Kurulum
 
@@ -42,10 +45,6 @@ python main.py --video "../media/MH Vitals.mp4" --every-n 30 --no-display
 
 # Faz A davranışı (screen tracking kapalı, her karede tam detect - debug/karşılaştırma):
 python main.py --video "../media/MH Vitals.mp4" --no-screen-tracking
-
-# Florence-2 VLM cold-start ipucunu dene (opsiyonel, torch/transformers gerektirir,
-# sonucu classify_frame TARAFINDAN KULLANILMIYOR - bkz. aşağıdaki Faz B notu):
-python main.py --video "../media/MH Vitals.mp4" --vlm-bootstrap
 ```
 
 Faz B'de varsayılan olarak screen tracking AÇIK: `main.py` producer/consumer
@@ -339,18 +338,30 @@ orijinal "100"/"101" kenar-kırpma belirsizliğiyle (yukarıya bkz.) aynı
 sınıfta kabul edilmiş bir ödünleşim - herhangi bir monitöre özel sabit
 olmadan bu videonun GERÇEK piksel geometrisinin izin verdiği en iyi sonuç.
 
-### Florence-2 VLM Bootstrap (`core/bootstrap_vlm.py`) — dürüst durum
+### Faz C: Ekran-Durumu Sınıflandırması (`core/screen_state_classifier.py`)
 
-Brief'in istediği gibi: cold-mode'a her girişte arka planda (bloklamadan) bir
-Florence-2 `<OCR_WITH_REGION>` geçişi başlatılabilir (`--vlm-bootstrap`).
-Ama **`classify_frame` bu sonucu HİÇ okumuyor** - brief'in kendi ifadesiyle
-VLM'nin bu yarışı native cold-detect'e karşı kaybetmesi bekleniyor (native
-milisaniyeler sürer, Florence-2 inference saniyeler sürer). Şu an bu modül
-gerçek anlamda iskelet/gelecek-hazırlığı: torch/transformers kurulu değilse
-veya model indirilemiyorsa sessizce devre dışı kalır, hiçbir şeyi bozmaz
-(unit testleri gerçek modeli hiç yüklemeden, injectable fonksiyonlarla
-doğrulanmıştır). Gelecekte bir kaba-bölge önceliği olarak `classify_frame`'e
-bağlanabilir ama bu, ayrı bir iş.
+Önceki tasarımda görüntü-tabanlı bir VLM (Florence-2, `core/bootstrap_vlm.py`)
+cold-mode'a her girişte tetiklenirdi - bu KALDIRILDI (bkz.
+`docs/superpowers/specs/2026-07-31-phase-c-screen-state-rkllm-design.md`).
+Yerine: VERIFY zaten her `verify_interval_sec` saniyede bir tam
+`classify_frame` çalıştırıp kelime+rol verisi ürettiği için, bu veri
+doğrudan metin-tabanlı küçük bir LLM'e (Qwen2.5-0.5B-Instruct, RKLLM ile
+`.rkllm`'e dönüştürülmüş) verilir - görüntüye tekrar bakmaya gerek yok.
+
+- **Tetikleme:** `ReferenceLossTracker`, referans kaybı ısrarla (varsayılan
+  3 ardışık VERIFY döngüsü, `~verify_interval_sec * persistent_loss_cycles`)
+  sürerse tetiklenir - per-frame ÇAĞRILMAZ.
+- **Ucuz ön-filtre:** `chrome` listesi bilinen menü kelimeleriyle baskınsa
+  LLM'e hiç gidilmez, doğrudan `MENU_OR_SETTINGS` döner.
+- **Kapalı kategori seti:** `NORMAL_VITALS`, `MENU_OR_SETTINGS`,
+  `ALARM_OR_WARNING_BANNER`, `TREND_GRAPH_VIEW`, `UNKNOWN` - LLM bunun
+  dışında bir şey üretemez, malformed çıktı sessizce `UNKNOWN`'a düşer.
+  Hiçbir otomatik aksiyon tetiklemez, sadece bir `screen_mode_hint` sinyali.
+- **PC/board ayrımı:** bu modüldeki gerçek LLM çağrısı enjekte edilebilir bir
+  arayüz (`llm_call: Callable[[str], str]`) üzerinden yapılır - testler sahte
+  bir çağrıyla çalışır. Gerçek RKLLM Runtime (C API) SADECE board'da (ARM/NPU)
+  çalışabilir; PC/x86 tarafında sadece dönüşüm (rkllm-toolkit) çalıştırılabilir.
+  Board-side entegrasyon `rk3576_deploy/`'un ayrı, gelecekteki bir işi.
 
 ### Bilinen sonraki adımlar (bu Faz B geçişinde yapılmadı)
 

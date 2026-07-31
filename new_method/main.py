@@ -17,11 +17,7 @@ the pipeline at "N+1, N" depth, same as pc_pipeline's.
 
 Screen tracking is ON by default - pass --no-screen-tracking to force
 today's Faz A always-full-detect behavior (debug/comparison kill-switch,
-per the project brief). --vlm-bootstrap opts into the Florence-2 cold-start
-hint (core/bootstrap_vlm.py) - OFF by default since it requires a
-torch/transformers install this environment may not have, and its result
-isn't consumed by classify_frame yet regardless (see that module's
-docstring).
+per the project brief).
 """
 import argparse
 import os
@@ -57,10 +53,6 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--no-screen-tracking", action="store_true",
         help="Kill-switch: always full-detect every frame (Faz A behavior, for debug/comparison)",
-    )
-    parser.add_argument(
-        "--vlm-bootstrap", action="store_true",
-        help="Enable the Florence-2 cold-start hint (requires torch/transformers; result not yet consumed)",
     )
     return parser.parse_args()
 
@@ -106,10 +98,7 @@ def main() -> None:
     if display:
         cv2.namedWindow(WINDOW_NAME, cv2.WINDOW_NORMAL)
 
-    pipeline = VitalsPipeline(
-        screen_tracking_enabled=not args.no_screen_tracking,
-        vlm_bootstrap_enabled=args.vlm_bootstrap,
-    )
+    pipeline = VitalsPipeline(screen_tracking_enabled=not args.no_screen_tracking)
     frame_count = 0
     prev_time = time.time()
     stop_event = threading.Event()
@@ -141,7 +130,26 @@ def main() -> None:
                     else:  # "verify"
                         result = pipeline.handle_verify_frame(frame, dt_boxes=payload)
                     readable = {k: v["value"] for k, v in result.vitals.items()}
-                    print(f"frame={frame_count} kind={kind} vitals={readable}")
+
+                    # Faz C: ekranın güncel durumu (mode/paused her karede
+                    # bilinen son değeri gösterir - "tracking" karelerinde
+                    # classify_frame hiç çalışmadığı için chrome/unknown
+                    # boş kalır, ama tracker_state.last_known_layout son
+                    # full/verify karesinden kalan paused bilgisini saklar).
+                    # alarm_banners/screen_change SADECE full/verify
+                    # karelerinde tazelenir (bkz. FrameResult'ın kendi notu).
+                    if pipeline.tracker_state is not None:
+                        mode, _reference, _elapsed = pipeline.tracker_state.snapshot()
+                        last_layout = pipeline.tracker_state.last_known_layout
+                        paused = last_layout.paused if last_layout is not None else None
+                    else:
+                        mode, paused = "no-tracking", None
+                    line = f"frame={frame_count} kind={kind} mode={mode} paused={paused} vitals={readable}"
+                    if result.alarm_banners:
+                        line += f" alarms={[(b.vital, b.banner_text) for b in result.alarm_banners]}"
+                    if result.screen_change is not None:
+                        line += f" screen_change={result.screen_change}"
+                    print(line)
                 else:
                     result = None
 

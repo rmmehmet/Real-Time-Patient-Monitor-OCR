@@ -4,8 +4,9 @@ main.py
 =======
 RK3576/NPU entry point for this port of ../../new_method - identical
 producer/consumer threaded video loop and CLI flags
-(--every-n/--no-display/--no-screen-tracking/--vlm-bootstrap), plus the
-RKNN-specific flags (--engine/--det-model/--rec-model/--char-dict/--core).
+(--every-n/--no-display/--no-screen-tracking), plus the RKNN-specific flags
+(--engine/--det-model/--rec-model/--char-dict/--core) and the Faz C
+screen-state RKLLM flag (--screen-state-rkllm, see core/rkllm_engine.py).
 `pipeline.py`/`screen_tracker.py`/`annotate.py`/`video_source.py` are
 UNCHANGED copies of the PC version - only `core/ocr_engine.py` differs
 (RKNN backend via `core/engines.py`/`core/pp_ocr_pre_post.py`, both copied
@@ -58,10 +59,6 @@ def parse_args() -> argparse.Namespace:
         help="Kill-switch: always full-detect every frame (Faz A behavior, for debug/comparison)",
     )
     parser.add_argument(
-        "--vlm-bootstrap", action="store_true",
-        help="Enable the Florence-2 cold-start hint (requires torch/transformers; result not yet consumed)",
-    )
-    parser.add_argument(
         "--engine", choices=["onnx", "rknn-sim", "board"], default="board",
         help="onnx/rknn-sim: WSL/PC simulation only. board: real RK3576 NPU (default, needs rknnlite).",
     )
@@ -83,6 +80,18 @@ def parse_args() -> argparse.Namespace:
              "classify_frame's chrome/header/unknown counts - use this to diagnose "
              "'vitals={}' every frame (is detection finding nothing, or is OCR text just "
              "not matching any known label/pattern?)",
+    )
+    parser.add_argument(
+        "--screen-state-rkllm", default=None,
+        help="Path to a converted .rkllm model (see new_method/rkllm_conversion/) to enable "
+             "Faz C's screen-state classifier for real (core/rkllm_engine.py, requires "
+             "librkllmrt.so + the actual RK3576 NPU - off by default, same as --engine board's "
+             "own hardware requirement).",
+    )
+    parser.add_argument(
+        "--screen-state-rkllm-lib", default=None,
+        help="Path to librkllmrt.so - only used with --screen-state-rkllm. Defaults to "
+             "core/librkllmrt.so (see rkllm_engine.py's _default_lib_path).",
     )
     return parser.parse_args()
 
@@ -142,10 +151,19 @@ def main() -> None:
         char_dict_path=args.char_dict, core=args.core,
         detect_profiler=detect_profiler, recognize_profiler=recognize_profiler, debug=args.debug,
     )
+    # Faz C: off by default (needs librkllmrt.so + the actual RK3576 NPU,
+    # same hardware requirement as --engine board) - only constructed when
+    # the user opts in with a real .rkllm path.
+    rkllm_engine = None
+    if args.screen_state_rkllm is not None:
+        from rkllm_engine import RkllmScreenStateEngine
+        rkllm_engine = RkllmScreenStateEngine(
+            model_path=args.screen_state_rkllm, lib_path=args.screen_state_rkllm_lib,
+        )
     pipeline = VitalsPipeline(
         engine=engine,
         screen_tracking_enabled=not args.no_screen_tracking,
-        vlm_bootstrap_enabled=args.vlm_bootstrap,
+        llm_call=rkllm_engine,
     )
     frame_count = 0
     prev_time = time.time()
@@ -180,7 +198,27 @@ def main() -> None:
                     if recognize_profiler is not None:
                         recognize_profiler.end_frame()
                     readable = {k: v["value"] for k, v in result.vitals.items()}
-                    line = f"frame={frame_count} kind={kind} vitals={readable}"
+
+                    # Faz C: ekranın güncel durumu (mode/paused her karede
+                    # bilinen son değeri gösterir - "tracking" karelerinde
+                    # classify_frame hiç çalışmadığı için chrome/unknown
+                    # boş kalır, ama tracker_state.last_known_layout son
+                    # full/verify karesinden kalan paused bilgisini saklar).
+                    # alarm_banners/screen_change SADECE full/verify
+                    # karelerinde tazelenir (bkz. FrameResult'ın kendi notu).
+                    if pipeline.tracker_state is not None:
+                        mode_hint, _reference, _elapsed = pipeline.tracker_state.snapshot()
+                        last_layout = pipeline.tracker_state.last_known_layout
+                        paused = last_layout.paused if last_layout is not None else None
+                    else:
+                        mode_hint, paused = "no-tracking", None
+                    line = f"frame={frame_count} kind={kind} mode={mode_hint} paused={paused} vitals={readable}"
+                    if result.alarm_banners:
+                        line += f" alarms={[(b.vital, b.banner_text) for b in result.alarm_banners]}"
+                    if result.screen_change is not None:
+                        line += f" screen_change={result.screen_change}"
+                    if pipeline.screen_mode_hint is not None:
+                        line += f" screen_mode_hint={pipeline.screen_mode_hint}"
                     if args.debug:
                         box_count = len(payload) if payload is not None else "-"
                         unknown_sample = [b.text for b in result.unknown[:10]]
@@ -214,6 +252,8 @@ def main() -> None:
         except queue.Empty:
             pass
         pipeline.close()
+        if rkllm_engine is not None:
+            rkllm_engine.close()
         if display:
             cv2.destroyAllWindows()
         if args.profile:

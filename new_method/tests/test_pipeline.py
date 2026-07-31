@@ -120,3 +120,160 @@ def test_screen_tracking_disabled_always_calls_full_detect():
     assert engine.detect_calls == 5
     assert engine.recognize_calls == 5
     assert engine.recognize_rois_calls == 0
+
+
+def _hr_boxes():
+    """Minimal synthetic box pair - proven to classify_frame as a single OK
+    HR vital (verified interactively before writing this plan: classify_frame([...], 1280, 720, VOCAB, VITALS).vitals == {"HR": {"value": "83", "status": "OK", ...}})."""
+    return [
+        RawOCRBox("HR", 1.0, (865, 68, 907, 94)),
+        RawOCRBox("83", 1.0, (928, 102, 1061, 208)),
+    ]
+
+
+def _spo2_boxes():
+    """Same idea as _hr_boxes() for SpO2 - verified to classify as a single
+    OK SpO2 vital with no overlap with _hr_boxes()'s HR."""
+    return [
+        RawOCRBox("SpO2", 1.0, (863, 202, 936, 232)),
+        RawOCRBox("99", 1.0, (929, 238, 1061, 339)),
+    ]
+
+
+def test_first_lock_has_no_screen_change():
+    # Nothing to compare the first-ever lock against - see
+    # detect_screen_change's own "first observation" behavior.
+    engine = FakeEngine(_hr_boxes())
+    pipeline = VitalsPipeline(engine=engine, screen_tracking_enabled=True, vocabulary=VOCAB, expected_vitals=VITALS)
+    pipeline.tracker_state.reference_lock_frames = 1
+    result = pipeline.process_frame(frame=FRAME)
+    mode, _reference, _elapsed = pipeline.tracker_state.snapshot()
+    assert mode == "tracking"
+    assert result.screen_change is None
+    assert pipeline.tracker_state.last_known_layout is not None
+
+
+def test_relock_with_different_layout_reports_screen_change():
+    # Lock with HR only, force a drop back to COLD (an empty-box verify
+    # frame fails HR's own quorum outright - 0 of 1 tracked label reads
+    # back OK), then re-lock on SpO2 only - the resulting lock's
+    # screen_change must reflect exactly that HR was lost and SpO2 gained.
+    engine = FakeEngine(_hr_boxes())
+    pipeline = VitalsPipeline(engine=engine, screen_tracking_enabled=True, vocabulary=VOCAB, expected_vitals=VITALS)
+    pipeline.tracker_state.reference_lock_frames = 1
+    pipeline.process_frame(frame=FRAME)  # locks on HR
+    mode, _reference, _elapsed = pipeline.tracker_state.snapshot()
+    assert mode == "tracking"
+    first_layout = pipeline.tracker_state.last_known_layout
+    assert first_layout.vitals == frozenset({"HR"})
+
+    # Force verify to fire with NOTHING detected - HR's quorum (1 tracked
+    # label, 0 read back OK) fails outright, forcing a drop to COLD.
+    pipeline.tracker_state.last_check_time = time.time() - 999.0
+    engine._boxes = []
+    pipeline.process_frame(frame=FRAME)
+    mode, _reference, _elapsed = pipeline.tracker_state.snapshot()
+    assert mode == "cold"
+    assert pipeline.tracker_state.last_known_layout is first_layout  # NOT cleared by the drop
+
+    # Re-lock on a completely different vital.
+    engine._boxes = _spo2_boxes()
+    pipeline.tracker_state.reference_lock_frames = 1
+    result = pipeline.process_frame(frame=FRAME)
+    mode, _reference, _elapsed = pipeline.tracker_state.snapshot()
+    assert mode == "tracking"
+    assert result.screen_change is not None
+    assert result.screen_change.lost_vitals == frozenset({"HR"})
+    assert result.screen_change.gained_vitals == frozenset({"SpO2"})
+
+
+def test_alarm_banner_populated_on_full_frame():
+    boxes = _fixture1_boxes() + [RawOCRBox("** Tperi", 0.90, (294, 33, 394, 65))]
+    engine = FakeEngine(boxes)
+    pipeline = VitalsPipeline(engine=engine, screen_tracking_enabled=True, vocabulary=VOCAB, expected_vitals=VITALS)
+    result = pipeline.process_frame(frame=FRAME)
+    assert any(b.vital == "Tperi" for b in result.alarm_banners)
+
+
+def test_pipeline_triggers_screen_state_classification_after_persistent_loss():
+    # Persistent loss is checked on TWO paths (see pipeline.py's
+    # _maybe_lock_reference docstring): a verify-quorum failure (Faz B
+    # dropping TRACKING->COLD) counts as cycle 1, and then - since a screen
+    # with genuinely no readable vitals (e.g. a real menu) never reaches
+    # handle_verify_frame's own branch again without first relocking -
+    # remaining stuck COLD for another verify_interval_sec counts as
+    # cycle 2 via the cold-mode check.
+    calls = []
+
+    def fake_llm(system_prompt, user_prompt):
+        calls.append(user_prompt)
+        return "MENU_OR_SETTINGS"
+
+    engine = FakeEngine(_hr_boxes())
+    pipeline = VitalsPipeline(
+        engine=engine, screen_tracking_enabled=True, vocabulary=VOCAB, expected_vitals=VITALS, llm_call=fake_llm,
+    )
+    pipeline.tracker_state.reference_lock_frames = 1
+    pipeline.tracker_state.reference_loss_tracker.persistent_loss_cycles = 2
+    pipeline.process_frame(frame=FRAME)  # locks on HR
+
+    engine._boxes = []  # nothing readable from here on - a menu-like screen
+    pipeline.tracker_state.last_check_time = time.time() - 999.0
+    pipeline.process_frame(frame=FRAME)  # verify fails -> cycle 1, drops to COLD
+    assert pipeline.screen_state_thread is None  # below threshold (2) so far
+
+    pipeline.tracker_state.last_check_time = time.time() - 999.0
+    pipeline.process_frame(frame=FRAME)  # still COLD after another interval -> cycle 2
+
+    assert pipeline.screen_state_thread is not None
+    pipeline.screen_state_thread.join(timeout=5.0)
+    assert pipeline.screen_mode_hint == "MENU_OR_SETTINGS"
+    assert len(calls) == 1
+
+
+def test_pipeline_does_not_trigger_screen_state_classification_before_threshold():
+    engine = FakeEngine(_hr_boxes())
+    pipeline = VitalsPipeline(
+        engine=engine, screen_tracking_enabled=True, vocabulary=VOCAB, expected_vitals=VITALS,
+        llm_call=lambda s, u: "MENU_OR_SETTINGS",
+    )
+    pipeline.tracker_state.reference_lock_frames = 1
+    pipeline.tracker_state.reference_loss_tracker.persistent_loss_cycles = 3
+    pipeline.process_frame(frame=FRAME)  # locks on HR
+
+    engine._boxes = []
+    pipeline.tracker_state.last_check_time = time.time() - 999.0
+    pipeline.process_frame(frame=FRAME)  # only 1 of 3 failures - below threshold
+
+    assert pipeline.screen_state_thread is None
+    assert pipeline.screen_mode_hint is None
+
+
+def test_pipeline_does_not_trigger_screen_state_classification_without_llm_call():
+    engine = FakeEngine(_hr_boxes())
+    pipeline = VitalsPipeline(
+        engine=engine, screen_tracking_enabled=True, vocabulary=VOCAB, expected_vitals=VITALS,
+    )  # no llm_call given - feature stays off, no crash
+    pipeline.tracker_state.reference_lock_frames = 1
+    pipeline.tracker_state.reference_loss_tracker.persistent_loss_cycles = 1
+    pipeline.process_frame(frame=FRAME)  # locks on HR
+
+    engine._boxes = []
+    pipeline.tracker_state.last_check_time = time.time() - 999.0
+    pipeline.process_frame(frame=FRAME)  # crosses threshold, but no llm_call configured
+
+    assert pipeline.screen_state_thread is None
+    assert pipeline.screen_mode_hint is None
+
+
+def test_tracking_frame_has_no_alarm_banners_or_screen_change():
+    # classify_frame doesn't run at all on a tracking-kind frame (Faz B's
+    # whole point) - these fields must stay at their defaults, not carry
+    # over stale data from the locking frame.
+    engine = FakeEngine(_fixture1_boxes())
+    pipeline = VitalsPipeline(engine=engine, screen_tracking_enabled=True, vocabulary=VOCAB, expected_vitals=VITALS)
+    pipeline.tracker_state.reference_lock_frames = 1
+    pipeline.process_frame(frame=FRAME)  # locks
+    result = pipeline.process_frame(frame=FRAME)  # tracking-kind frame
+    assert result.alarm_banners == []
+    assert result.screen_change is None

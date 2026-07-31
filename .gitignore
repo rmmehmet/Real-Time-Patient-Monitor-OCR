@@ -22,6 +22,12 @@ benchmark/frames_review/
 .worktrees/
 .superpowers/
 
+# Converted RKLLM models (large binaries, e.g. new_method/models/*.rkllm)
+*.rkllm
+# RKLLM Runtime shared library (board-deployed alongside rkllm_engine.py,
+# not committed - same pattern as the *.rknn model files above).
+librkllmrt.so
+
 # IDE
 .vscode/
 .idea/

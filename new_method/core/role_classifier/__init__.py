@@ -41,7 +41,7 @@ from geometry import box_area, label_candidate_distance
 from geometry_grouper import classify_cluster, cluster_by_label, is_numeric_text
 from pairing import pair_labels_to_values
 from pattern_filter import build_bp_composites, classify_header_pattern, is_id_code, has_no_cuff_indicator
-from roles import RawOCRBox, Role
+from roles import AlarmBanner, RawOCRBox, Role, ScreenChangeEvent
 from units_status import VitalStatus, attach_unit, resolve_status
 from vocabulary_filter import classify_vocabulary
 
@@ -66,6 +66,14 @@ class FrameResult:
     # margin can extend before it would start swallowing this real
     # neighboring text - see screen_tracker._pad_bbox_directional.
     limit_source_boxes: Dict[str, List[RawOCRBox]] = field(default_factory=dict)
+    # Faz C (screen_events.py) fields - populated by pipeline.py, NOT by
+    # classify_frame itself (this stays a pure classification function -
+    # alarm-banner/screen-change detection is a cross-cutting concern that
+    # needs history (ScreenTrackerState) classify_frame doesn't have).
+    # Both default to "nothing happened" so every existing caller
+    # (benchmark scripts, tests) is unaffected.
+    alarm_banners: List[AlarmBanner] = field(default_factory=list)
+    screen_change: Optional[ScreenChangeEvent] = None
 
 
 def classify_frame(

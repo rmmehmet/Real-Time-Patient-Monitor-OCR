@@ -141,7 +141,10 @@ new_method/
     screen_tracker.py       # PC ile birebir ayni (kopya)
     annotate.py             # PC ile birebir ayni (kopya)
     video_source.py         # PC ile birebir ayni (kopya)
-    bootstrap_vlm.py        # PC ile birebir ayni (kopya) - varsayilan olarak KAPALI, board icin gercekci degil
+    screen_events.py        # PC ile birebir ayni (kopya) - Faz C alarm banner + screen/layout/pause degisikligi
+    screen_state_classifier.py  # PC ile birebir ayni (kopya) - Faz C ekran-durumu siniflandirma (LLM cagrisi injectable)
+    rkllm_engine.py          # YENI - RKLLM Runtime'a (librkllmrt.so) ctypes binding, sadece board'da calisir (bu dosyanin kendi docstring'i)
+    librkllmrt.so            # KOPYA - rknn-llm/rkllm-runtime/Linux/librkllm_api/aarch64/librkllmrt.so (git'e girmez, bkz. .gitignore)
     engines.py              # KOPYA - rk3576_deploy/engines.py ile ayni (bkz. yukaridaki not)
     pp_ocr_pre_post.py      # KOPYA - rk3576_deploy/pp_ocr_pre_post.py ile ayni (bkz. yukaridaki not)
     profiler.py             # KOPYA - rk3576_deploy/profiler.py ile ayni (FrameProfiler, --profile icin)
@@ -216,8 +219,21 @@ python3 main.py --video 0 --no-display
 - başka bir yol vermek istersen (ör. kartta modelleri farklı bir yere
 koyduysan) elle geçebilirsin.
 
-Diğer bütün bayraklar (`--every-n`, `--no-display`, `--no-screen-tracking`,
-`--vlm-bootstrap`) PC'nin `main.py`'siyle birebir aynı - bkz. `../../new_method/README.md`.
+Diğer bütün bayraklar (`--every-n`, `--no-display`, `--no-screen-tracking`)
+PC'nin `main.py`'siyle birebir aynı - bkz. `../../new_method/README.md`.
+
+Faz C ekran-durumu sınıflandırmasını (RKLLM, gerçek NPU) açmak için:
+
+```bash
+python3 main.py --video 0 --no-display \
+  --screen-state-rkllm models/qwen2.5-0.5b-instruct_w4a16_rk3576.rkllm
+```
+
+Varsayılan olarak KAPALI (`--screen-state-rkllm` verilmezse
+`screen_mode_hint` hiç üretilmez) - `librkllmrt.so`'yu (varsayılan olarak
+`core/librkllmrt.so`, `--screen-state-rkllm-lib` ile değiştirilebilir) ve
+gerçek RK3576 NPU'yu gerektirir, tıpkı `--engine board`'un kendi donanım
+gereksinimi gibi.
 
 ## Test
 
@@ -310,7 +326,8 @@ bölümünde de var). Yapılan/yapılamayan doğrulamalar:
   `--profile` (stage-bazlı FPS: HSV/Detection/Recognition/vb.) yok - bu port
   şimdilik sadece basit "FPS: X" overlay'i gösteriyor (PC'nin kendi `main.py`'si
   gibi).
-- `core/bootstrap_vlm.py` kopyalandı ama board'da GERÇEKÇİ DEĞİL (Florence-2,
-  torch/transformers gerektirir - SBC'de kurulması/çalışması beklenmez);
-  `--vlm-bootstrap` bayrağı varsayılan olarak KAPALI, kasıtlı olarak
-  dokunulmadı.
+- Florence-2 VLM bootstrap (`core/bootstrap_vlm.py`, `--vlm-bootstrap`) hem
+  PC hem board'dan tamamen KALDIRILDI (2026-07-31) - yerine Faz C'nin
+  metin-tabanlı RKLLM ekran-durumu sınıflandırması geldi (`--screen-state-rkllm`,
+  yukarıya bkz.), bu SEFER board'da GERÇEKTEN çalışabilir (RKLLM Runtime NPU
+  üzerinde, görüntü-tabanlı bir vision encoder gerektirmiyor).

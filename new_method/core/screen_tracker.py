@@ -21,10 +21,14 @@ consecutive frames - the reference adapts to whichever monitor is actually
 connected, keeping the "no monitor-specific hardcoding" principle intact
 into the performance layer too.
 
-Screen-CHANGE detection (an event you'd act on - alarm, notification, log)
-is explicitly out of scope, per the project brief: `on_reference_lost` is a
-stub that only logs. A future Faz C event-handling project would hook in
-here without needing to change anything above this line.
+`on_reference_lost` itself only logs - the actual screen-change/alarm-banner
+event detection (Faz C, core/screen_events.py) and persistent-loss-triggered
+screen-state classification (core/screen_state_classifier.py) both live in
+the orchestration layer (core/pipeline.py), keeping this module's own state
+machine unchanged. `ReferenceLossTracker` (below) is the one Faz C addition
+that lives here instead - it's pure counting logic with no dependency on
+either of those modules, and `ScreenTrackerState` needs to own an instance
+of it so `set_tracking()` can reset it on every successful (re)lock.
 """
 import threading
 import time
@@ -32,7 +36,7 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
 from config.settings import SETTINGS
-from roles import BBox, RawOCRBox
+from roles import BBox, RawOCRBox, ScreenLayout
 from units_status import VitalStatus
 
 _DIGIT_GROWTH_PAD_RATIO = 0.5
@@ -253,6 +257,29 @@ class ScreenReference:
     created_at: float = 0.0
 
 
+class ReferenceLossTracker:
+    """Counts CONSECUTIVE verify-quorum failures and reports when a
+    persistent (not just transient) loss threshold is crossed - the trigger
+    for core/screen_state_classifier.py's LLM-based screen classification
+    (Faz C revision). A single lost verify is expected noise; only a run of
+    `persistent_loss_cycles` in a row is worth the LLM's cost."""
+
+    def __init__(self, persistent_loss_cycles: int = None):
+        self._consecutive_lost_cycles = 0
+        self.persistent_loss_cycles = (
+            persistent_loss_cycles if persistent_loss_cycles is not None else SETTINGS.persistent_loss_cycles
+        )
+
+    def on_verify_failed(self) -> bool:
+        """Returns True if the persistent-loss threshold is crossed (or
+        already was) this call."""
+        self._consecutive_lost_cycles += 1
+        return self._consecutive_lost_cycles >= self.persistent_loss_cycles
+
+    def on_reference_rebuilt(self) -> None:
+        self._consecutive_lost_cycles = 0
+
+
 class ScreenTrackerState:
     """Shared between a producer thread (decides frame kind) and a consumer
     thread (does the actual detect/recognize/classify work) - guarded by
@@ -285,6 +312,18 @@ class ScreenTrackerState:
         self.pending_label_boxes: dict = {}
         self.pending_limit_source_boxes: dict = {}
         self.pending_units: dict = {}
+        # Faz C (screen_events.py) - the layout (vital set + paused flag)
+        # observed the last time a reference locked or verify-extended.
+        # Deliberately NOT touched by _reset_pending()/set_cold() - it must
+        # survive the COLD gap between an old reference dropping and a new
+        # one locking, so pipeline.py's next successful lock has something
+        # to compare the new layout against (see detect_screen_change).
+        self.last_known_layout: Optional[ScreenLayout] = None
+        # Faz C (screen_state_classifier.py) - reset whenever a reference
+        # (re)locks (see set_tracking), so only a PERSISTENT run of losses
+        # (not one that ends in a successful re-lock) ever reaches the
+        # LLM-trigger threshold.
+        self.reference_loss_tracker = ReferenceLossTracker()
 
     def _reset_pending(self) -> None:
         self.consecutive_stable_frames = 0
@@ -306,6 +345,7 @@ class ScreenTrackerState:
             self.reference = reference
             self.last_check_time = time.time()
         self._reset_pending()
+        self.reference_loss_tracker.on_reference_rebuilt()
 
     def reset_check_timer(self) -> None:
         with self.lock:
@@ -315,6 +355,14 @@ class ScreenTrackerState:
         with self.lock:
             self.mode = "cold"
             self.reference = None
+            # Faz C: also marks the start of this cold period, so a caller
+            # stuck in COLD (never relocking - e.g. a genuine menu screen
+            # with no readable vitals) can still tick
+            # reference_loss_tracker roughly every verify_interval_sec
+            # instead of it being stuck at 1 forever (see pipeline.py's
+            # _maybe_lock_reference - a real TRACKING->VERIFY failure isn't
+            # the only way to reach a persistent loss).
+            self.last_check_time = time.time()
         self._reset_pending()
 
 
