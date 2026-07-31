@@ -31,6 +31,13 @@ class VitalStatus(str, Enum):
     # token like 'X' - NO_VALUE is this classifier declining to guess.
     NO_VALUE = "NO_VALUE"
     UNKNOWN = "UNKNOWN"
+    # Faz C (guncelleme 2): pattern_filter.detect_alarm_severity's
+    # deterministic result, overwritten onto an OTHERWISE-already-resolved
+    # vital's status (see role_classifier/__init__.py:classify_frame) - the
+    # vital's own value reading is UNCHANGED, this is purely an additional
+    # severity flag. Never produced by resolve_status() itself.
+    ALARM_HIGH = "ALARM_HIGH"
+    ALARM_LOW = "ALARM_LOW"
 
 
 def is_no_signal_token(text: str) -> bool:

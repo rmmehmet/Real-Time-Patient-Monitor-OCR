@@ -351,12 +351,20 @@ doğrudan metin-tabanlı küçük bir LLM'e (Qwen2.5-0.5B-Instruct, RKLLM ile
 - **Tetikleme:** `ReferenceLossTracker`, referans kaybı ısrarla (varsayılan
   3 ardışık VERIFY döngüsü, `~verify_interval_sec * persistent_loss_cycles`)
   sürerse tetiklenir - per-frame ÇAĞRILMAZ.
-- **Ucuz ön-filtre:** `chrome` listesi bilinen menü kelimeleriyle baskınsa
-  LLM'e hiç gidilmez, doğrudan `MENU_OR_SETTINGS` döner.
-- **Kapalı kategori seti:** `NORMAL_VITALS`, `MENU_OR_SETTINGS`,
-  `ALARM_OR_WARNING_BANNER`, `TREND_GRAPH_VIEW`, `UNKNOWN` - LLM bunun
+- **Ucuz ön-filtre:** `chrome` listesi bilinen menü/trend kelimeleriyle
+  baskınsa LLM'e hiç gidilmez, doğrudan `SETTINGS_MENU`/`TREND_GRAPH_VIEW`
+  döner.
+- **Kapalı kategori seti (güncelleme 2):** `NORMAL_MONITORING`,
+  `SETTINGS_MENU`, `PAUSED`, `TREND_GRAPH_VIEW`, `UNKNOWN` - LLM bunun
   dışında bir şey üretemez, malformed çıktı sessizce `UNKNOWN`'a düşer.
   Hiçbir otomatik aksiyon tetiklemez, sadece bir `screen_mode_hint` sinyali.
+  **Alarm şiddeti (`ALARM_HIGH`/`ALARM_LOW`) artık bu LLM'e SORULMUYOR** -
+  `core/role_classifier/pattern_filter.py::detect_alarm_severity` tarafından
+  tamamen deterministik olarak (OCR'ın kendisinden, "Tperi High"/"HR Lo" gibi
+  metni doğrudan okuyup en yakın vital label'a eşleştirerek) tespit ediliyor,
+  ilgili vital'in `status` alanına yazılıyor - LLM'e giden özet bu bilgiyi
+  MASKELİYOR (`ALARM_HIGH`/`ALARM_LOW` → `"OK"`), LLM'in kafasını
+  karıştırmasın diye.
 - **PC/board ayrımı:** bu modüldeki gerçek LLM çağrısı enjekte edilebilir bir
   arayüz (`llm_call: Callable[[str], str]`) üzerinden yapılır - testler sahte
   bir çağrıyla çalışır. Gerçek RKLLM Runtime (C API) SADECE board'da (ARM/NPU)

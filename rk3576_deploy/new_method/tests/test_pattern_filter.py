@@ -2,7 +2,7 @@ from roles import RawOCRBox
 from pattern_filter import (
     classify_header_pattern, is_ratio_box, is_mean_box, is_id_code,
     has_no_cuff_indicator, build_bp_composites, is_placeholder_text,
-    extract_ratio_text,
+    extract_ratio_text, detect_alarm_severity,
 )
 from config.settings import load_vocabulary
 
@@ -163,3 +163,54 @@ def test_build_bp_composites_ratio_prefers_own_label_over_label_below():
         boxes, vital_label_boxes=labels, vocabulary=VOCAB, cluster_distance=165.0,
     )
     assert composites == {"ABP": "115/81"}
+
+
+def test_detect_alarm_severity_combined_string_one_box():
+    label_boxes = {"Tperi": RawOCRBox("Tperi", 1.00, (294, 33, 340, 65))}
+    boxes = [RawOCRBox("Tperi High", 0.90, (294, 33, 394, 65))]
+    result = detect_alarm_severity(boxes, label_boxes, VOCAB, cluster_distance=192.0)
+    assert result == {"Tperi": "HIGH"}
+
+
+def test_detect_alarm_severity_split_across_two_boxes():
+    label_boxes = {"Tperi": RawOCRBox("Tperi", 1.00, (294, 33, 340, 65))}
+    boxes = [
+        RawOCRBox("Tperi", 1.00, (294, 33, 340, 65)),
+        RawOCRBox("High", 0.90, (345, 33, 390, 65)),
+    ]
+    result = detect_alarm_severity(boxes, label_boxes, VOCAB, cluster_distance=192.0)
+    assert result == {"Tperi": "HIGH"}
+
+
+def test_detect_alarm_severity_low_variants():
+    label_boxes = {"HR": RawOCRBox("HR", 1.00, (865, 68, 907, 94))}
+    for word in ["Low", "Lo", "LOW"]:
+        boxes = [RawOCRBox(f"HR {word}", 0.90, (865, 68, 950, 94))]
+        result = detect_alarm_severity(boxes, label_boxes, VOCAB, cluster_distance=192.0)
+        assert result == {"HR": "LOW"}, word
+
+
+def test_detect_alarm_severity_no_match_when_no_severity_word_present():
+    label_boxes = {"HR": RawOCRBox("HR", 1.00, (865, 68, 907, 94))}
+    boxes = [RawOCRBox("HR", 1.00, (865, 68, 907, 94)), RawOCRBox("83", 1.00, (928, 102, 1061, 208))]
+    assert detect_alarm_severity(boxes, label_boxes, VOCAB, cluster_distance=192.0) == {}
+
+
+def test_detect_alarm_severity_ignores_severity_word_too_far_from_any_label():
+    label_boxes = {"HR": RawOCRBox("HR", 1.00, (865, 68, 907, 94))}
+    boxes = [RawOCRBox("High", 0.90, (0, 0, 40, 20))]
+    assert detect_alarm_severity(boxes, label_boxes, VOCAB, cluster_distance=50.0) == {}
+
+
+def test_detect_alarm_severity_multiple_vitals():
+    label_boxes = {
+        "Tperi": RawOCRBox("Tperi", 1.00, (294, 33, 340, 65)),
+        "HR": RawOCRBox("HR", 1.00, (865, 68, 907, 94)),
+    }
+    boxes = [
+        RawOCRBox("Tperi High", 0.90, (294, 33, 394, 65)),
+        RawOCRBox("HR", 1.00, (865, 68, 907, 94)),
+        RawOCRBox("Low", 0.90, (910, 68, 950, 94)),
+    ]
+    result = detect_alarm_severity(boxes, label_boxes, VOCAB, cluster_distance=192.0)
+    assert result == {"Tperi": "HIGH", "HR": "LOW"}

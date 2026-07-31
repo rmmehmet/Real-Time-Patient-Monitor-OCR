@@ -207,7 +207,7 @@ def test_pipeline_triggers_screen_state_classification_after_persistent_loss():
 
     def fake_llm(system_prompt, user_prompt):
         calls.append(user_prompt)
-        return "MENU_OR_SETTINGS"
+        return "SETTINGS_MENU"
 
     engine = FakeEngine(_hr_boxes())
     pipeline = VitalsPipeline(
@@ -227,7 +227,7 @@ def test_pipeline_triggers_screen_state_classification_after_persistent_loss():
 
     assert pipeline.screen_state_thread is not None
     pipeline.screen_state_thread.join(timeout=5.0)
-    assert pipeline.screen_mode_hint == "MENU_OR_SETTINGS"
+    assert pipeline.screen_mode_hint == "SETTINGS_MENU"
     assert len(calls) == 1
 
 
@@ -235,7 +235,7 @@ def test_pipeline_does_not_trigger_screen_state_classification_before_threshold(
     engine = FakeEngine(_hr_boxes())
     pipeline = VitalsPipeline(
         engine=engine, screen_tracking_enabled=True, vocabulary=VOCAB, expected_vitals=VITALS,
-        llm_call=lambda s, u: "MENU_OR_SETTINGS",
+        llm_call=lambda s, u: "SETTINGS_MENU",
     )
     pipeline.tracker_state.reference_lock_frames = 1
     pipeline.tracker_state.reference_loss_tracker.persistent_loss_cycles = 3

@@ -52,3 +52,16 @@ bp_component_keywords:
   - Sys.
   - Dia
   - Dia.
+
+# Alarm şiddeti kelimeleri (Faz C güncelleme 2) - pattern_filter.py'nin
+# detect_alarm_severity'si bunları okur, en yakın vital label'a eşleştirip
+# VitalStatus.ALARM_HIGH/ALARM_LOW üretir. Marka-nötr, genişletilebilir -
+# yeni bir monitörde farklı bir şiddet kelimesi görülürse buraya EKLENİR,
+# mevcut kod değişmez.
+alarm_severity_words:
+  - High
+  - Low
+  - Hi
+  - Lo
+  - HIGH
+  - LOW

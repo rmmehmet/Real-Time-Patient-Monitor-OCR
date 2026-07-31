@@ -54,6 +54,12 @@ def parse_args() -> argparse.Namespace:
         "--no-screen-tracking", action="store_true",
         help="Kill-switch: always full-detect every frame (Faz A behavior, for debug/comparison)",
     )
+    parser.add_argument(
+        "--screen-state-llm", default=None,
+        help="Path to a HuggingFace model dir (e.g. models/Qwen2.5-0.5B-Instruct) to enable Faz C's "
+             "screen-state classifier for real on PC/GPU (core/llm_engine.py, transformers-backed - "
+             "NOT the RKLLM/board format). Off by default.",
+    )
     return parser.parse_args()
 
 
@@ -98,7 +104,15 @@ def main() -> None:
     if display:
         cv2.namedWindow(WINDOW_NAME, cv2.WINDOW_NORMAL)
 
-    pipeline = VitalsPipeline(screen_tracking_enabled=not args.no_screen_tracking)
+    # Faz C: off by default - only constructed when the user opts in with a
+    # real HuggingFace model dir (core/llm_engine.py, transformers-backed;
+    # see rk3576_deploy/new_method/main.py's --screen-state-rkllm for the
+    # separate, RKLLM/board-format counterpart).
+    llm_engine = None
+    if args.screen_state_llm is not None:
+        from llm_engine import TransformersLlmEngine
+        llm_engine = TransformersLlmEngine(model_path=args.screen_state_llm)
+    pipeline = VitalsPipeline(screen_tracking_enabled=not args.no_screen_tracking, llm_call=llm_engine)
     frame_count = 0
     prev_time = time.time()
     stop_event = threading.Event()
@@ -149,6 +163,8 @@ def main() -> None:
                         line += f" alarms={[(b.vital, b.banner_text) for b in result.alarm_banners]}"
                     if result.screen_change is not None:
                         line += f" screen_change={result.screen_change}"
+                    if pipeline.screen_mode_hint is not None:
+                        line += f" screen_mode_hint={pipeline.screen_mode_hint}"
                     print(line)
                 else:
                     result = None

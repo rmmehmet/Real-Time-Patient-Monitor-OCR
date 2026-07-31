@@ -150,3 +150,89 @@ def build_bp_composites(
         composite_boxes[label] = (ratio, mean)
 
     return composites, composite_boxes, consumed
+
+
+_HIGH_SEVERITY_WORDS = {"high", "hi"}
+_LOW_SEVERITY_WORDS = {"low", "lo"}
+
+
+def strip_trailing_severity_word(text: str, vocabulary: dict) -> str:
+    """If `text` ends with a known alarm_severity_word (e.g. "Tperi High"),
+    returns just the label-shaped prefix ("Tperi") - lets
+    canonical_labels.normalize_label still recognize the real vital label
+    despite OCR having read it combined with its severity word in one box.
+    The severity itself is recovered separately, by detect_alarm_severity's
+    own combined-string branch (below), which needs this exact label to
+    already be a real VITAL_LABEL (label_boxes) to attach to - see
+    role_classifier/__init__.py:classify_frame's step 4."""
+    severity_words = {w.strip().lower() for w in vocabulary.get("alarm_severity_words", [])}
+    tokens = text.strip().split()
+    if len(tokens) >= 2 and tokens[-1].strip().lower() in severity_words:
+        return " ".join(tokens[:-1])
+    return text
+
+
+def _severity_from_word(word: str) -> Optional[str]:
+    lowered = word.strip().lower()
+    if lowered in _HIGH_SEVERITY_WORDS:
+        return "HIGH"
+    if lowered in _LOW_SEVERITY_WORDS:
+        return "LOW"
+    return None
+
+
+def detect_alarm_severity(
+    boxes: List[RawOCRBox],
+    label_boxes: Dict[str, RawOCRBox],
+    vocabulary: dict,
+    cluster_distance: float,
+) -> Dict[str, str]:
+    """Finds an alarm-severity word (config/vocabulary.yaml's
+    alarm_severity_words - "High"/"Low"/"Hi"/"Lo") and attaches it to the
+    vital label it belongs to, returning {canonical_label: "HIGH"|"LOW"}.
+    Deterministic, monitor-independent - the actual alarm-severity value
+    read directly off-screen, not inferred by an LLM (see Faz C's
+    screen_state_classifier.py, which is deliberately NOT asked this
+    question anymore).
+
+    Handles both real fixture patterns, same as build_bp_composites'
+    ratio/keyword anchoring:
+      - a single OCR box reading "<label> <severity>" combined (e.g.
+        "Tperi High") - the prefix before the severity word must match a
+        known label's own canonical name (case-insensitive).
+      - the label and severity word as two separate boxes - matched by
+        geometry (label_candidate_distance, same asymmetric candidate-vs-
+        label measure the rest of this module uses), not center-to-center.
+
+    No forced matching: a severity word not attached to any label within
+    cluster_distance is silently ignored (same principle as pairing.py's
+    capped distance - never guess when nothing is close enough)."""
+    severity_words = {w.strip().lower() for w in vocabulary.get("alarm_severity_words", [])}
+    canonical_by_lower = {canonical.strip().lower(): canonical for canonical in label_boxes}
+
+    result: Dict[str, str] = {}
+    for box in boxes:
+        text = box.text.strip()
+        tokens = text.split()
+
+        # Combined string: "<label> <severity>" in one box.
+        if len(tokens) >= 2 and tokens[-1].strip().lower() in severity_words:
+            severity = _severity_from_word(tokens[-1])
+            prefix = " ".join(tokens[:-1]).strip().lower()
+            canonical = canonical_by_lower.get(prefix)
+            if canonical is not None and severity is not None:
+                result[canonical] = severity
+            continue
+
+        # Standalone severity word - attach to the nearest label by geometry.
+        if text.lower() in severity_words:
+            severity = _severity_from_word(text)
+            best_label, best_d = None, float("inf")
+            for canonical, label_box in label_boxes.items():
+                d = label_candidate_distance(box.bbox, label_box.bbox)
+                if d < best_d:
+                    best_label, best_d = canonical, d
+            if best_label is not None and best_d <= cluster_distance and severity is not None:
+                result[best_label] = severity
+
+    return result

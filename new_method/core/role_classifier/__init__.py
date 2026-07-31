@@ -40,7 +40,10 @@ from config.settings import SETTINGS, load_expected_vitals, load_vocabulary
 from geometry import box_area, label_candidate_distance
 from geometry_grouper import classify_cluster, cluster_by_label, is_numeric_text
 from pairing import pair_labels_to_values
-from pattern_filter import build_bp_composites, classify_header_pattern, is_id_code, has_no_cuff_indicator
+from pattern_filter import (
+    build_bp_composites, classify_header_pattern, detect_alarm_severity, is_id_code, has_no_cuff_indicator,
+    strip_trailing_severity_word,
+)
 from roles import AlarmBanner, RawOCRBox, Role, ScreenChangeEvent
 from units_status import VitalStatus, attach_unit, resolve_status
 from vocabulary_filter import classify_vocabulary
@@ -130,7 +133,7 @@ def classify_frame(
         stripped = b.text.strip()
         if not stripped or is_numeric_text(stripped):
             continue
-        canonical = normalize_label(b.text, expected_vitals)
+        canonical = normalize_label(strip_trailing_severity_word(b.text, vocabulary), expected_vitals)
         if canonical is not None:
             candidates_by_canonical.setdefault(canonical, []).append(b)
 
@@ -259,6 +262,17 @@ def classify_frame(
     unknown = [b for b in remaining if id(b) not in claimed_numeric_ids]
 
     result_limit_source_boxes = {label: boxes for label, boxes in limit_boxes.items() if boxes}
+
+    # Faz C (guncelleme 2): deterministic alarm-severity override - reads
+    # "High"/"Low" style text directly off-screen (config/vocabulary.yaml's
+    # alarm_severity_words), never inferred by the LLM (see
+    # screen_state_classifier.py, which is deliberately never asked this).
+    # Does NOT touch value/unit - only overwrites status, on top of
+    # whichever status was already resolved above (OK/NO_SIGNAL/etc).
+    alarm_severities = detect_alarm_severity(raw_boxes, label_boxes, vocabulary, cluster_distance)
+    for label, severity in alarm_severities.items():
+        if label in vitals:
+            vitals[label]["status"] = f"ALARM_{severity}"
 
     return FrameResult(
         vitals=vitals, chrome=chrome, header=header, unknown=unknown,

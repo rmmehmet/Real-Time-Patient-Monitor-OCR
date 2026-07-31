@@ -28,6 +28,11 @@ benchmark/frames_review/
 # not committed - same pattern as the *.rknn model files above).
 librkllmrt.so
 
+# PC-side real LLM weights (transformers-backed core/llm_engine.py) -
+# large (~1GB), downloaded/copied locally, not committed.
+new_method/models/Qwen2.5-0.5B-Instruct/
+*.safetensors
+
 # IDE
 .vscode/
 .idea/

@@ -2,14 +2,25 @@
 """
 screen_state_classifier.py
 ===========================
-Faz C (revised): text-based screen-state classification, triggered ONLY when
-core/screen_tracker.py's ReferenceLossTracker reports a PERSISTENT reference
-loss (default: 3 consecutive verify-quorum failures, ~15s at
-verify_interval_sec's default). Replaces the earlier image-based VLM
-(Florence-2, core/bootstrap_vlm.py, now removed) - VERIFY already runs a
-full classify_frame() every cycle, producing the same words+roles a VLM
-would have had to re-derive from pixels, so this is free, monitor-brand-
+Faz C (revised twice): text-based screen-STATE classification, triggered
+ONLY when core/screen_tracker.py's ReferenceLossTracker reports a
+PERSISTENT reference loss (default: 3 consecutive verify-quorum failures,
+~15s at verify_interval_sec's default). VERIFY already runs a full
+classify_frame() every cycle, producing the same words+roles a VLM would
+have had to re-derive from pixels, so this is free, monitor-brand-
 independent input a small text LLM can classify directly.
+
+Guncelleme 2: alarm SEVERITY detection ("Tperi High"/"HR Lo") moved OUT of
+this module entirely, into the deterministic
+core/role_classifier/pattern_filter.py::detect_alarm_severity (reads the
+severity word directly off-screen, no LLM latency/uncertainty needed for
+something OCR already sees). This module's job narrowed accordingly: it
+now ONLY classifies the screen's current OPERATING MODE (is this a normal
+monitoring view, a settings menu, paused, a trend/graph view, or unclear) -
+never asked an alarm question at all. `build_summary` actively MASKS
+ALARM_HIGH/ALARM_LOW status values back to "OK" before they ever reach the
+LLM, so a clinically-alarming-but-otherwise-normal screen is never
+misread as "something's wrong with this screen" by the mode classifier.
 
 PC/board split (see docs/superpowers/specs/2026-07-31-phase-c-screen-state-
 rkllm-design.md): the real LLM (Qwen2.5-0.5B-Instruct, converted to
@@ -32,36 +43,55 @@ import json
 from role_classifier import FrameResult
 
 CATEGORIES = (
-    "NORMAL_VITALS",
-    "MENU_OR_SETTINGS",
-    "ALARM_OR_WARNING_BANNER",
+    "NORMAL_MONITORING",
+    "SETTINGS_MENU",
+    "PAUSED",
     "TREND_GRAPH_VIEW",
     "UNKNOWN",
 )
 
 SYSTEM_PROMPT = (
-    "Sen bir hasta monitörü ekran durumu sınıflandırıcısısın. Sana ekrandan\n"
-    "okunan kelimeler ve rolleri verilecek. SADECE şu 5 kategoriden birini,\n"
-    "başka hiçbir metin eklemeden, tek kelime olarak döndür:\n"
-    "NORMAL_VITALS, MENU_OR_SETTINGS, ALARM_OR_WARNING_BANNER, TREND_GRAPH_VIEW, UNKNOWN\n"
-    "Klinik yorum yapma, tahsis edilen 5 kategori dışında bir şey üretme."
+    "Sen bir hasta monitörü ekranının o anki ÇALIŞMA MODUNU tespit eden bir\n"
+    "sınıflandırıcısın. Görevin SADECE ekranın hangi modda olduğunu bulmak -\n"
+    "NORMAL_MONITORING, SETTINGS_MENU, PAUSED, TREND_GRAPH_VIEW, UNKNOWN\n"
+    "kategorilerinden BİRİNİ, başka hiçbir kelime eklemeden döndür.\n"
+    "\n"
+    "Alarm durumları veya vital değerlerinin klinik anlamı SENİN GÖREVİN\n"
+    "DEĞİL - bunlarla hiç ilgilenme, sadece ekranın genel çalışma modunu\n"
+    "belirle.\n"
+    "\n"
+    "Sana ekrandan okunan kelimeler ve rolleri (chrome/header/vital-label/\n"
+    "bilinmeyen) verilecek. Cevabın TEK KELİME olacak, yukarıdaki 5\n"
+    "kategoriden biri."
 )
 
-# Cheap rule-based pre-filter (checked BEFORE ever calling the LLM) - if
-# chrome is dominated by known menu/settings vocabulary and no vital is
-# currently reading OK, it's confidently MENU_OR_SETTINGS without spending
-# an LLM call on it.
-_MENU_CHROME_WORDS = {"trends", "graph", "setup", "alarms"}
+# Statuses that mean "this vital is actively being read/monitored" for
+# screen-MODE purposes - ALARM_HIGH/LOW is deliberately included: an
+# alarm-flagged vital is still a normally-displayed, actively-monitored
+# reading (see build_summary's own masking of these same two statuses
+# before they reach the LLM).
+_EFFECTIVELY_OK_STATUSES = {"OK", "ALARM_HIGH", "ALARM_LOW"}
+
+# Cheap rule-based pre-filter (checked BEFORE ever calling the LLM).
+_SETTINGS_CHROME_WORDS = {"setup", "alarms", "menu"}
+_TREND_CHROME_WORDS = {"trends", "graph"}
 
 
 def build_summary(frame_result: FrameResult, persistent_loss_cycles: int) -> dict:
     """FrameResult -> the small JSON-able dict the LLM actually sees. No
     absolute pixels, no monitor-specific fields - just words and roles
-    (see the design doc's "Girdi Formatı")."""
+    (see the design doc's "Girdi Formatı"). ALARM_HIGH/ALARM_LOW are
+    masked back to "OK" - the mode classifier is never told about alarm
+    severity (Section 2.2 of the guncelleme-2 design: that's
+    pattern_filter.detect_alarm_severity's job now, not this module's)."""
+    vitals_status = {}
+    for name, v in frame_result.vitals.items():
+        status = v["status"]
+        vitals_status[name] = "OK" if status in ("ALARM_HIGH", "ALARM_LOW") else status
     return {
         "chrome_words": list(frame_result.chrome),
         "header_words": list(frame_result.header),
-        "vitals_status": {name: v["status"] for name, v in frame_result.vitals.items()},
+        "vitals_status": vitals_status,
         "unknown_words": [box.text for box in frame_result.unknown],
         "persistent_loss_cycles": persistent_loss_cycles,
     }
@@ -72,24 +102,36 @@ def build_user_prompt(summary: dict) -> str:
 
 
 def cheap_prefilter(frame_result: FrameResult) -> Optional[str]:
-    """Returns "MENU_OR_SETTINGS" if chrome is menu-word-dominated and no
-    vital is currently OK; None otherwise (caller must fall through to the
-    LLM)."""
+    """Returns "SETTINGS_MENU"/"TREND_GRAPH_VIEW" if chrome is clearly
+    dominated by one of those word groups and no vital is currently being
+    actively read (see _EFFECTIVELY_OK_STATUSES); None otherwise (caller
+    must fall through to the LLM). Mixed/ambiguous chrome (both settings-
+    and trend-words present) is NOT confidently either - falls through."""
     if not frame_result.chrome:
         return None
-    menu_word_count = sum(1 for word in frame_result.chrome if word.strip().lower() in _MENU_CHROME_WORDS)
-    if menu_word_count == 0 or menu_word_count < len(frame_result.chrome) / 2:
+    any_vital_monitored = any(
+        v.get("status") in _EFFECTIVELY_OK_STATUSES for v in frame_result.vitals.values()
+    )
+    if any_vital_monitored:
         return None
-    any_vital_ok = any(v.get("status") == "OK" for v in frame_result.vitals.values())
-    if any_vital_ok:
-        return None
-    return "MENU_OR_SETTINGS"
+
+    words_lower = [word.strip().lower() for word in frame_result.chrome]
+    settings_count = sum(1 for w in words_lower if w in _SETTINGS_CHROME_WORDS)
+    trend_count = sum(1 for w in words_lower if w in _TREND_CHROME_WORDS)
+    total = len(words_lower)
+
+    if settings_count > 0 and trend_count == 0 and settings_count >= total / 2:
+        return "SETTINGS_MENU"
+    if trend_count > 0 and settings_count == 0 and trend_count >= total / 2:
+        return "TREND_GRAPH_VIEW"
+    return None
 
 
 def parse_llm_output(raw_text: str) -> str:
     """Exact match (case/whitespace-insensitive) against CATEGORIES, or
     "UNKNOWN" for anything else - extra words, wrong category name, empty
-    output. Never raises."""
+    output, or a category from a since-removed prompt version (e.g. the
+    old ALARM_OR_WARNING_BANNER). Never raises."""
     normalized = raw_text.strip().upper()
     if normalized in CATEGORIES:
         return normalized
