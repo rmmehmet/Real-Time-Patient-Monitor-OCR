@@ -3,6 +3,7 @@ from role_classifier import classify_frame
 from screen_tracker import (
     ScreenReference, ScreenTrackerState, try_build_reference,
     read_tracking_frame, extend_or_verify_reference,
+    _growth_direction, _pad_bbox_directional,
 )
 from tests.fixture_loader import load_fixture
 from config.settings import load_vocabulary, load_expected_vitals
@@ -199,6 +200,45 @@ def test_extend_or_verify_reference_grows_with_newly_appeared_vitals():
     assert new_reference.quads["SpO2#0"] == (0, 0, 10, 10)  # already-tracked quad untouched
 
 
+def test_extend_or_verify_reference_remembers_neighbor_across_verifies_even_if_one_verify_misses_it():
+    """Regression test for the Pulse bleed ("124"->"124*") that survived
+    the initial gap-cap fix: a single verify frame occasionally fails to
+    detect a real nearby alarm-limit box (OCR noise), which must NOT erase
+    a neighbor already learned on an earlier verify - see
+    ScreenReference.neighbor_bboxes' own docstring and
+    benchmark/diagnose_pulse.py."""
+    from role_classifier import FrameResult
+
+    pulse_label = RawOCRBox("Pulse", 1.0, (863, 202, 936, 232))
+    pulse_value = RawOCRBox("124", 1.0, (929, 238, 1061, 338))  # height=100, grows right
+
+    # First verify: the "*" neighbor 20px to the right WAS detected.
+    reference = ScreenReference(
+        value_quads_by_label={"Pulse": ["Pulse#0"]}, quads={"Pulse#0": (929, 238, 1061, 338)},
+        neighbor_bboxes={},
+    )
+    first_result = FrameResult(
+        vitals={"Pulse": {"value": "124", "unit": None, "status": "OK", "raw_label": "Pulse"}},
+        label_boxes={"Pulse": pulse_label}, value_source_boxes={"Pulse": [pulse_value]},
+        limit_source_boxes={"Pulse": [RawOCRBox("*", 1.0, (1081, 240, 1120, 330))]},
+    )
+    first_ref, unchanged = extend_or_verify_reference(reference, first_result, quorum_ratio=0.7)
+    assert unchanged is True
+    assert first_ref.quads["Pulse#0"][2] == 1061 + 10  # capped at half the 20px gap
+
+    # Second verify: the SAME "*" is still there in reality, but THIS frame's
+    # OCR simply failed to detect it (empty limit_source_boxes) - the fix
+    # must still cap the pad using the neighbor remembered from the first verify.
+    second_result = FrameResult(
+        vitals={"Pulse": {"value": "125", "unit": None, "status": "OK", "raw_label": "Pulse"}},
+        label_boxes={"Pulse": pulse_label}, value_source_boxes={"Pulse": [pulse_value]},
+        limit_source_boxes={},
+    )
+    second_ref, unchanged = extend_or_verify_reference(first_ref, second_result, quorum_ratio=0.7)
+    assert unchanged is True
+    assert second_ref.quads["Pulse#0"][2] == 1061 + 10  # still capped, not the flat 50px ratio pad
+
+
 def test_extend_or_verify_reference_no_tracked_labels_is_not_unchanged():
     from role_classifier import FrameResult
 
@@ -221,3 +261,87 @@ def test_screen_tracker_state_transitions():
     state.set_cold()
     mode, reference, _elapsed = state.snapshot()
     assert mode == "cold" and reference is None
+
+
+def test_growth_direction_label_left_of_value_grows_right():
+    label_bbox = (863, 202, 936, 232)  # "SpO2" label
+    value_bbox = (929, 238, 1061, 339)  # value box to its right
+    assert _growth_direction(value_bbox, label_bbox) == "right"
+
+
+def test_growth_direction_label_right_of_value_grows_left():
+    label_bbox = (1000, 202, 1073, 232)  # label now to the RIGHT of the value
+    value_bbox = (863, 238, 995, 339)
+    assert _growth_direction(value_bbox, label_bbox) == "left"
+
+
+def test_growth_direction_no_label_is_none():
+    assert _growth_direction((863, 238, 995, 339), None) is None
+
+
+def test_pad_bbox_directional_pads_only_the_growth_side():
+    value_bbox = (929, 238, 1061, 338)  # height=100
+    label_bbox = (863, 202, 936, 232)  # left of value -> grows right
+
+    x1, y1, x2, y2 = _pad_bbox_directional(value_bbox, label_bbox)
+    assert (x1, y1) == (929, 238)  # label-facing (left) side untouched
+    assert x2 == 1061 + 50  # away-from-label (right) side grew by 0.5 * height
+    assert y2 == 338
+
+
+def test_pad_bbox_directional_no_label_applies_no_padding():
+    value_bbox = (929, 238, 1061, 338)
+    assert _pad_bbox_directional(value_bbox, None) == value_bbox
+
+
+def test_pad_bbox_directional_caps_growth_at_a_close_real_neighbor():
+    """Regression test for the awRR/Pulse bleed ("16"->"16*", "122"->"122*")
+    introduced by an earlier version of this padding that used a flat
+    height-ratio with no awareness of real neighboring text - see this
+    module's own padding-history comment. A neighbor only 20px away must
+    cap the pad well below the flat ratio, not get swallowed by it."""
+    value_bbox = (929, 238, 1061, 338)  # height=100, flat ratio would want 50px
+    label_bbox = (863, 202, 936, 232)  # grows right
+    close_neighbor = (1081, 240, 1120, 330)  # only 20px to the right, vertically overlapping
+
+    x1, y1, x2, y2 = _pad_bbox_directional(value_bbox, label_bbox, [close_neighbor])
+    assert (x1, y1) == (929, 238)
+    assert x2 == 1061 + 10  # capped at half the real 20px gap, not the flat 50px ratio pad
+    assert y2 == 338
+
+
+def test_pad_bbox_directional_ignores_neighbor_with_no_vertical_overlap():
+    """A box far above/below (e.g. a different row's label) must not
+    constrain this value's own growth room even if it's close on the X
+    axis - only vertically-overlapping neighbors are real obstacles."""
+    value_bbox = (929, 238, 1061, 338)
+    label_bbox = (863, 202, 936, 232)
+    unrelated_row = (1070, 0, 1100, 50)  # far above, no vertical overlap
+
+    x1, y1, x2, y2 = _pad_bbox_directional(value_bbox, label_bbox, [unrelated_row])
+    assert x2 == 1061 + 50  # full flat-ratio pad applies, neighbor doesn't count
+
+
+def test_try_build_reference_pads_value_box_away_from_its_label():
+    """Regression test for the tracking-mode SpO2 accuracy collapse
+    (%99.7 -> %80.8, see README's Faz B section / benchmark/diagnose_spo2.py):
+    a value box locked while displaying a 2-digit reading must have room to
+    grow on the side facing away from its own label, so a later 3-digit
+    reading doesn't get clipped before the next VERIFY re-measures it."""
+    hr_label = RawOCRBox("HR", 1.0, (865, 68, 907, 94))
+    hr_value = RawOCRBox("83", 1.0, (928, 102, 1061, 202))  # height=100, label to its left
+
+    from role_classifier import FrameResult
+
+    frame_result = FrameResult(
+        vitals={"HR": {"value": "83", "unit": None, "status": "OK", "raw_label": "HR"}},
+        label_boxes={"HR": hr_label}, value_source_boxes={"HR": [hr_value]},
+    )
+    state = ScreenTrackerState(reference_lock_frames=1)
+    reference = try_build_reference(frame_result, state)
+
+    assert reference is not None
+    x1, y1, x2, y2 = reference.quads["HR#0"]
+    assert (x1, y1) == (928, 102)  # label-facing side untouched
+    assert x2 == 1061 + 50  # grew away from the label by 0.5 * height
+    assert y2 == 202

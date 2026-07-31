@@ -59,6 +59,13 @@ class FrameResult:
     # with no confident value contributes nothing to track.
     label_boxes: Dict[str, RawOCRBox] = field(default_factory=dict)
     value_source_boxes: Dict[str, List[RawOCRBox]] = field(default_factory=dict)
+    # This label's OWN cluster's rejected numeric candidates (alarm limits,
+    # or any numeric box that didn't qualify as VITAL_VALUE - see
+    # geometry_grouper.classify_cluster's own return). Faz B's screen_tracker
+    # uses these to cap how far a locked value box's directional growth
+    # margin can extend before it would start swallowing this real
+    # neighboring text - see screen_tracker._pad_bbox_directional.
+    limit_source_boxes: Dict[str, List[RawOCRBox]] = field(default_factory=dict)
 
 
 def classify_frame(
@@ -243,7 +250,10 @@ def classify_frame(
 
     unknown = [b for b in remaining if id(b) not in claimed_numeric_ids]
 
+    result_limit_source_boxes = {label: boxes for label, boxes in limit_boxes.items() if boxes}
+
     return FrameResult(
         vitals=vitals, chrome=chrome, header=header, unknown=unknown,
         label_boxes=result_label_boxes, value_source_boxes=result_value_source_boxes,
+        limit_source_boxes=result_limit_source_boxes,
     )

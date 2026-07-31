@@ -190,9 +190,14 @@ VERIFY    -> her verify_interval_sec (varsayılan 5.0 GERÇEK saniye) bir kere,
    sıkışık monitör düzeninde SpO2'nin değerini HER TRACKING KARESİNDE
    bozuyordu (`"100"` → `"A*100"`). Tperi'de daha küçük bir padding bile ara
    sıra bozulmaya (`"#98.7"`) sebep oldu - o vital'in etiket/limit sütunu
-   değer kutusundan sadece ~13px uzakta. **Düzeltme:** padding tamamen
-   kaldırıldı (0); `classify_frame`'in kendi OCR kutusu zaten sıkı ve doğru
-   okunuyor, digit-büyümesi riski periyodik VERIFY ile kendi kendini onarıyor.
+   değer kutusundan sadece ~13px uzakta. **İlk düzeltme:** padding tamamen
+   kaldırıldı (0). Bu, sıfır-padding'in kendi yeni bug'ını doğurdu (SpO2'nin
+   99↔100 basamak-sayısı geçişlerinde donmuş kutunun üçüncü haneyi kırpması,
+   %99.7→%80.8) - **son düzeltme** (bkz. aşağıdaki "SpO2'nin çöken value
+   doğruluğu" bölümü) yönlü, kutu-yüksekliğine-oranlı ve GERÇEK ölçülmüş
+   komşu boşluğuyla sınırlanan bir büyüme payı ekliyor; sıfır padding artık
+   sadece "hiç komşu tespit edilmediyse" fallback'i değil, "label tarafı"
+   için kalıcı bir kural.
 
 ### Gerçek performans sonucu (media/MH Vitals.mp4, 1500 kare, aynı --every-n=1)
 
@@ -206,10 +211,13 @@ python compare_baseline_vs_tracking.py
 | Mod | FPS | Süre (1500 kare) |
 |---|---|---|
 | Baseline (her karede tam detect) | 5.69 | 263.5s |
-| Tracking | **32.92** | 45.6s |
+| Tracking | **28.33** | 53.0s |
 
-**~5.8x hızlanma** - brief'in hedeflediği "en az 2x"in oldukça üzerinde.
-`benchmark_comparison_baseline_vs_tracking.png`'de görsel olarak da var.
+**~5.0x hızlanma** - brief'in hedeflediği "en az 2x"in oldukça üzerinde
+(çalıştırmadan çalıştırmaya donanım gürültüsüyle ~28-33 FPS arası
+değişiyor, aşağıdaki padding düzeltmesi FPS'i etkilemiyor - bkz. o bölümün
+kendi doğrulaması). `benchmark_comparison_baseline_vs_tracking.png`'de
+görsel olarak da var.
 
 **Doğruluk sürekliliği notu:** `benchmark/ocr_runner.py` (value/label
 benchmark'ların kullandığı) varsayılan olarak `screen_tracking_enabled=False`
@@ -230,24 +238,16 @@ python label_benchmark.py --tracking
 ```
 Vital       Expected  Correct   Wrong  Missed  FalsePos   Accuracy   MissRate   FPRate
 --------------------------------------------------------------------------------------
-NBP              629      492     107      30        20      78.2%       4.8%    57.1%
-Pulse            651      618       4      29         0      94.9%       4.5%     0.0%
-awRR             649      622       0      27         0      95.8%       4.2%     0.0%
-etCO2            650      614       7      29         0      94.5%       4.5%     0.0%
-SpO2             661      534     125       2         0      80.8%       0.3%     0.0%
-HR               650      604      18      28         0      92.9%       4.3%     0.0%
-Tperi            547      539       8       0         1      98.5%       0.0%     0.9%
+NBP              629      514      88      27        20      81.7%       4.3%    57.1%
+Pulse            651      590      36      25         0      90.6%       3.8%     0.0%
+awRR             649      626       0      23         0      96.5%       3.5%     0.0%
+etCO2            650      619       7      24         0      95.2%       3.7%     0.0%
+SpO2             661      659       0       2         0      99.7%       0.3%     0.0%
+HR               650      612      14      24         0      94.2%       3.7%     0.0%
+Tperi            547      537      10       0         1      98.2%       0.0%     0.9%
 --------------------------------------------------------------------------------------
-OVERALL         4437     4023     269     145        21      90.7%       3.3%    10.0%
+OVERALL         4437     4157     155     125        21      93.7%       2.8%    10.0%
 ```
-
-Faz A baseline'a (%91.7 OVERALL) yakın ama SpO2 belirgin şekilde daha kötü
-(%99.7 → %80.8, 125 Wrong) - VERIFY aralıkları arasında değer kutusunun
-kaydığı/kaymış bir referansın yeniden okunduğu bir senaryoya işaret ediyor;
-kök nedeni henüz araştırılmadı. NBP'nin FPRate'i de baseline'ın (%8.6)
-üstünde (%57.1) - tracking'in COLD/VERIFY geçişlerinde NBP'nin zaten zayıf
-olan (bkz. yukarıdaki "Bilinen kapsam dışı kalan durumlar") referans
-kilidinin daha sık yanlış value üretmesi muhtemel.
 
 #### Label Benchmark — Tracking modu (`--tracking`, RAW + CANONICAL)
 
@@ -255,20 +255,20 @@ kilidinin daha sık yanlış value üretmesi muhtemel.
 RAW:
 Vital       Expected  Correct   Wrong  Missing   Accuracy
 ---------------------------------------------------------
-NBP              629      604       3       22      96.0%
-Pulse            651      626       2       23      96.2%
-awRR             649      628       0       21      96.8%
+NBP              629      606       1       22      96.3%
+Pulse            651      625       3       23      96.0%
+awRR             649      627       1       21      96.6%
 etCO2            650      628       0       22      96.6%
-SpO2             661      658       2        1      99.5%
+SpO2             661      660       0        1      99.8%
 HR               650      628       0       22      96.6%
 Tperi            547      547       0        0     100.0%
 ---------------------------------------------------------
-OVERALL         4437     4319       7      111      97.3%
+OVERALL         4437     4321       5      111      97.4%
 
 CANONICAL:
 Vital       Expected  Correct   Wrong  Unknown  Missing   Accuracy
 ------------------------------------------------------------------
-NBP              629      604       3        0       22      96.0%
+NBP              629      606       1        0       22      96.3%
 Pulse            651      628       0        0       23      96.5%
 awRR             649      628       0        0       21      96.8%
 etCO2            650      628       0        0       22      96.6%
@@ -276,16 +276,68 @@ SpO2             661      660       0        0        1      99.8%
 HR               650      628       0        0       22      96.6%
 Tperi            547      547       0        0        0     100.0%
 ------------------------------------------------------------------
-OVERALL         4437     4323       3        0      111      97.4%
+OVERALL         4437     4325       1        0      111      97.5%
 ```
 
 Label doğruluğu tracking modunda Faz A baseline'ından (RAW %79.1, CANONICAL
-%93.2) belirgin şekilde DAHA İYİ (%97.3 / %97.4) - beklenen sonuç, çünkü bir
+%93.2) belirgin şekilde DAHA İYİ (%97.4 / %97.5) - beklenen sonuç, çünkü bir
 referans kilitlendikten sonra aynı label kutusu tekrar tekrar okunuyor
 (NBP'nin baseline'daki kalıcı label-hizalama sorunu bile burada Missing'e
 düşüyor, Wrong'a değil). Missing oranı (111/4437, %2.5) COLD/VERIFY
 geçişlerinin arada bir karede henüz kilitlenmemiş/referanstan düşmüş bir
 vital'i o saniye için boş bırakmasından kaynaklanıyor.
+
+**SpO2'nin çöken value doğruluğu (%99.7 → %80.8) - teşhis ve düzeltme
+(2026-07-31):** Yukarıdaki tablolar bu düzeltmeden SONRAKİ sayılardır (fix
+öncesi SpO2 %80.8'di, 125/125 Wrong hep `ground_truth="100"` idi). Kök
+neden `core/screen_tracker.py`'nin `ScreenReference` value kutusunu SIFIR
+kenar boşluğuyla kilitlemesiydi: SpO2 bu videoda "99" (2 hane) ile "100"
+(3 hane) arasında `verify_interval_sec`'ten (5s) daha hızlı salınıyor,
+kutu "99" iken kilitlenince sonraki "100" okumaları üçüncü haneyi kırpıp
+"101" okuyordu (bkz. artık silinmiş `benchmark/diagnose_spo2.py`'nin ürettiği
+kanıt: kilitli kutunun x2'si "99"nin ~1087'sinde sabit kalıyordu, "100"ün
+gerçek x2'si ~1157). Marka-bağımsız, tek bir monitöre özel sabit
+içermeyen genel çözüm `core/screen_tracker.py`'de:
+
+- Value kutusu, label'a göre AWAY yönünde (bkz. `_growth_direction`),
+  kutunun KENDİ yüksekliğine oranlı (`_DIGIT_GROWTH_PAD_RATIO=0.5`,
+  tipografik bir oran - bir hanenin genişliği tipik olarak kendi
+  yüksekliğinin ~0.5 katıdır, hiçbir piksel sabiti yok) bir pay ile
+  büyütülüyor; label tarafı sıfır kalıyor (tarihsel olarak bulaşmanın
+  hep o taraftan geldiği - bkz. dosyanın kendi padding-history yorumu).
+- Bu pay, `role_classifier.FrameResult.limit_source_boxes` (o vitalin
+  kendi reddedilmiş alarm-limit adayları) ve o an bilinen diğer tüm
+  vitallerin label/value kutularına olan GERÇEK ölçülmüş boşlukla
+  sınırlanıyor (`_NEIGHBOR_GAP_SAFETY_RATIO=0.5` - gerçek boşluğun en
+  fazla yarısı kullanılıyor) - böylece SpO2 gibi gerçekten boş alanı olan
+  bir vital tam paydan faydalanırken, awRR/Pulse gibi kendi alarm
+  limitine sadece ~12-45px uzaklıktaki vitaller otomatik olarak çok daha
+  az pay alıyor, hiçbir vitale özel kod olmadan.
+- Bu komşu bilgisi, referansın ömrü boyunca (kilit penceresi + her
+  VERIFY) BİRİKTİRİLİYOR (`ScreenReference.neighbor_bboxes`, union) - tek
+  bir VERIFY karesinin bir komşuyu tespit edememesi, önceden öğrenilmiş
+  bilgiyi silmiyor (bkz. Pulse'ın "124"→"124*" bulaşmasının kök nedeni:
+  bir VERIFY karesi `*` işaretini kaçırdığında pay güvenlik sınırı
+  olmadan tam orana geri dönüyordu).
+
+Denenmiş ama TERK EDİLMİŞ bir ara adım: label pozisyonuna bakmadan HER İKİ
+tarafı da kendi gerçek boşluğuyla bağımsız sınırlamak (yön tahminini
+tamamen kaldırmak) - bu monitörde çoğu label value'nun ÜSTÜNDE olduğu için
+(yanında değil) label'ın kendisi neredeyse hiçbir zaman gerçek bir kısıt
+oluşturmuyor, bu da her iki tarafın da sık sık sınırsız tam paya
+düşmesine ve OVERALL'ın %94.0'dan %71.9'a çökmesine yol açtı - geri
+alındı. `core/screen_tracker.py`'nin başındaki yorum bu denemenin tam
+geçmişini (7 adım) belgeliyor.
+
+**Kabul edilen kalıntı:** Tperi'nin gerçek monitör düzeninde value kutusu
+ile kendi alarm-limit sütunu arasında sadece ~9-12px var - bir hanenin tam
+genişliğini güvenle kullanmaya yetecek kadar değil. Bu yüzden Tperi
+baseline'a göre marjinal olarak aynı kalıyor (%98.5→%98.2); Pulse'ın kendi
+gerçek boşluğu (~45px) tam bir hane için yine de dar kalıyor, bu yüzden
+küçük bir regresyon kalıcı (%94.9→%90.6). İkisi de SpO2'nin kendi
+orijinal "100"/"101" kenar-kırpma belirsizliğiyle (yukarıya bkz.) aynı
+sınıfta kabul edilmiş bir ödünleşim - herhangi bir monitöre özel sabit
+olmadan bu videonun GERÇEK piksel geometrisinin izin verdiği en iyi sonuç.
 
 ### Florence-2 VLM Bootstrap (`core/bootstrap_vlm.py`) — dürüst durum
 
@@ -302,8 +354,10 @@ bağlanabilir ama bu, ayrı bir iş.
 
 ### Bilinen sonraki adımlar (bu Faz B geçişinde yapılmadı)
 
-- SpO2'nin tracking modunda çöken doğruluğunun (%99.7 → %80.8, yukarıya
-  bkz.) kök nedeni araştırılmadı.
+- Pulse'ın kalan küçük regresyonu (%94.9→%90.6, yukarıya bkz. "SpO2'nin
+  çöken value doğruluğu" notu) kabul edilmiş bir ödünleşim - gerçek
+  monitör geometrisinin izin verdiği kadarı yapıldı, daha fazlası için
+  monitöre özel bir sabit gerekirdi.
 - `perf_benchmark.py`'nin pc_pipeline'daki gibi stage-bazlı (`Frame Capture`/
   `Detection`/`Recognition` vb.) detaylı bir profiler'ı yok - sadece toplam
   FPS ölçülüyor.
