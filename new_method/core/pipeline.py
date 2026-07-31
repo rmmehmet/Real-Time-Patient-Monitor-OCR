@@ -161,6 +161,18 @@ class VitalsPipeline:
         result.alarm_banners = detect_alarm_banner(result, self._expected_vitals)
         self._last_result = result
 
+        if reference is None:
+            # Race between main.py's producer (decides frame kind ONE
+            # frame ahead) and consumer (does the actual work): the
+            # producer committed to "verify" while a reference still
+            # existed, but a PRIOR verify frame's own failure already
+            # dropped it (set_cold()) by the time this frame reaches the
+            # consumer - reference is stale, not really available anymore.
+            # Treat this frame like a cold one instead of crashing on
+            # extend_or_verify_reference's own None dereference.
+            self._maybe_lock_reference(result)
+            return result
+
         new_reference, unchanged = extend_or_verify_reference(reference, result, self._tracker_state.quorum_ratio)
         if unchanged:
             new_layout = ScreenLayout(frozenset(new_reference.value_quads_by_label.keys()), is_paused(result))

@@ -111,6 +111,24 @@ def test_pipeline_verify_frame_does_a_full_reclassify_and_stays_tracking():
     assert mode == "tracking"  # same fixture read again -> quorum still met, stays tracking
 
 
+def test_handle_verify_frame_does_not_crash_when_reference_already_dropped():
+    # Regression: main.py's producer/consumer threading decides a frame's
+    # kind ONE frame ahead (see decide_frame_kind's own docstring). If a
+    # PRIOR verify frame's own failure already dropped the reference
+    # (set_cold()) on the consumer thread before this ALREADY-queued
+    # "verify" frame gets processed, handle_verify_frame used to call
+    # extend_or_verify_reference(None, ...) and crash on
+    # `reference.value_quads_by_label` - found on a real 4700+ frame video
+    # run. Must degrade to cold-frame behavior instead of raising.
+    engine = FakeEngine(_fixture1_boxes())
+    pipeline = VitalsPipeline(engine=engine, screen_tracking_enabled=True, vocabulary=VOCAB, expected_vitals=VITALS)
+    assert pipeline.tracker_state.reference is None  # never locked - simulates the stale-race state
+
+    result = pipeline.handle_verify_frame(frame=FRAME)  # must not raise
+
+    assert result.vitals  # still did real classification work, just as a "cold" attempt
+
+
 def test_screen_tracking_disabled_always_calls_full_detect():
     engine = FakeEngine(_fixture1_boxes())
     pipeline = VitalsPipeline(engine=engine, screen_tracking_enabled=False, vocabulary=VOCAB, expected_vitals=VITALS)
