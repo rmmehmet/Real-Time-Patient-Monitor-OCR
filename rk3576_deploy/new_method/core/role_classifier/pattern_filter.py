@@ -23,6 +23,16 @@ _PLACEHOLDER_RE = re.compile(r"^(?:[\-\.]{2,}|n/?a)$", re.I)
 
 RATIO_RE = re.compile(r"^\d{2,3}\s*/\s*\d{2,3}$")
 MEAN_RE = re.compile(r"^\(\s*\d{1,3}\s*\)$")
+# Some detectors merge the "Sys."/"Dia." keyword and the ratio into a
+# SINGLE recognized box/text ("sys.122/80") instead of two separate boxes -
+# confirmed on the RK3576/RKNN port (rk3576_deploy/new_method/): its
+# detector's DB post-processing produces one contour spanning both, where
+# PaddleOCR (PC) kept them as two separate boxes. RATIO_RE alone (which
+# requires the ENTIRE string to be pure digits/slash) never matches this,
+# so the box fell through to `unknown` and NBP never formed - not a
+# monitor-specific quirk, any detector could merge these two adjacent,
+# same-row pieces of text this way.
+_LABELED_RATIO_RE = re.compile(r"(?i)^(?:sys|dia)\.?\s*(\d{2,3}\s*/\s*\d{2,3})$")
 
 
 def classify_header_pattern(text: str) -> bool:
@@ -46,7 +56,19 @@ def is_id_code(text: str) -> bool:
 
 
 def is_ratio_box(text: str) -> bool:
-    return bool(RATIO_RE.match(text.strip()))
+    t = text.strip()
+    return bool(RATIO_RE.match(t) or _LABELED_RATIO_RE.match(t))
+
+
+def extract_ratio_text(text: str) -> str:
+    """Returns just the "sys/dia" digits, stripping a same-box "Sys."/
+    "Dia." keyword prefix if the detector merged them (see
+    `_LABELED_RATIO_RE`'s own comment) - unchanged when there's no such
+    prefix. Only meaningful to call on text `is_ratio_box` already
+    accepted."""
+    t = text.strip()
+    m = _LABELED_RATIO_RE.match(t)
+    return m.group(1).strip() if m else t
 
 
 def is_mean_box(text: str) -> bool:
@@ -107,6 +129,14 @@ def build_bp_composites(
             ratio_anchor[id(ratio)] = best_label
             consumed.add(id(ratio))
             continue
+        # The detector merged a "Sys."/"Dia." keyword INTO this same box's
+        # text (e.g. "sys.122/80" - see _LABELED_RATIO_RE's own comment) -
+        # anchor directly as NBP, no separate nearby keyword box to search
+        # for (it isn't a distinct box anymore).
+        if _LABELED_RATIO_RE.match(ratio.text.strip()):
+            ratio_anchor[id(ratio)] = "NBP"
+            consumed.add(id(ratio))
+            continue
         # Fallback: nearest bp_component_keyword acts as an "NBP" anchor -
         # NBP has no plain text label of its own on most monitors. This one
         # stays center-to-center: a Sys/Dia keyword sits on the SAME row as
@@ -143,7 +173,7 @@ def build_bp_composites(
         if label is None:
             continue
         mean = mean_for_ratio.get(id(ratio))
-        text = ratio.text.strip()
+        text = extract_ratio_text(ratio.text)  # strips a merged "sys."/"dia." prefix, if present
         if mean is not None:
             text = f"{text} {mean.text.strip()}"
         composites[label] = text

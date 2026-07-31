@@ -49,6 +49,43 @@ artık okunaklı gerçek metin (`"HR"`, `"SpO2"`, `"99"` gibi) ürettiğini
 doğrula** - bu port'un asıl OCR doğruluğu ilk kez bu düzeltmeden SONRA
 gerçek anlamda test edilebilir hale geliyor.
 
+**Sonuç (kartta doğrulandı):** CTC düzeltmesinden sonra tracking modu 6
+vital'i (Tperi/SpO2/Pulse/awRR/etCO2/HR) yüksek güvenle (`0.92-0.99`) ve
+~9-11 FPS'te okuyor. NBP hâlâ hiç görünmüyordu - ayrı bir kök neden
+bulunup düzeltildi, bkz. hemen aşağıdaki bölüm.
+
+## KÖK NEDEN BULUNDU #2: NBP composite'i hiç oluşmuyordu (2026-07-31)
+
+`--debug` çıktısında `unknown_sample` içinde `'sys.122/80'` görüldü - yani
+"Sys." anahtar kelimesi ile "122/80" oranı AYRI iki kutu değil, TEK bir
+kutu/metin olarak tanınıyor (PC'nin PaddleOCR'ının aksine, bu RKNN
+detektörünün DB post-processing'i bu ikisini tek bir contour'a
+birleştiriyor). `pattern_filter.RATIO_RE` (`^\d{2,3}\s*/\s*\d{2,3}$`)
+SADECE saf sayı/slash kabul ediyor - başında "sys." varken eşleşmiyor, bu
+yüzden bu kutu hiçbir zaman ratio olarak tanınmıyor ve `build_bp_composites`
+NBP'yi asla oluşturamıyor (vitals'ta "NBP" anahtarı hiç görünmüyor - "NBP:
+None" bile değil).
+
+**Düzeltme (`core/role_classifier/pattern_filter.py`, monitöre özel değil,
+genel bir sağlamlaştırma):**
+- `_LABELED_RATIO_RE` eklendi - "sys."/"dia." öneki + oran şeklindeki
+  BİRLEŞİK metni de tanıyor.
+- `is_ratio_box` artık ikisini de kabul ediyor; yeni `extract_ratio_text()`
+  composite'in görüntülenen değerinden "sys." önekini temizliyor (ratio
+  kutusunun kendisi/`ratio_box.text` değişmiyor, sadece composite string'i
+  temiz).
+- `build_bp_composites` içinde: ratio kutusunun kendi metni bu birleşik
+  deseni taşıyorsa (yakında ayrı bir "Sys." kutusu ARAMADAN) doğrudan NBP'ye
+  bağlanıyor - detector'ın onu ayrı bir kutu olarak üretmediği durumlar için.
+- İki yeni regresyon testi eklendi (`tests/test_pattern_filter.py`):
+  `test_ratio_box_accepts_merged_keyword_prefix`,
+  `test_build_bp_composites_merged_keyword_ratio_box`. 96 test geçiyor.
+
+**Not:** Bu düzeltme SADECE bu port'un (`rk3576_deploy/new_method/`) kendi
+`pattern_filter.py` kopyasına uygulandı - PC'nin `../../new_method/`'ü aynı
+merge davranışını göstermiyor (PaddleOCR "Sys." ve oranı ayrı kutular
+olarak buluyor), bu yüzden oraya taşınmadı; istenirse ayrı bir karar.
+
 ## `dt_boxes=0` teşhisi (2026-07-31) — HSV maskeleme denendi, TERK EDİLDİ
 
 Kartta ilk gerçek testte `det_pp_en.rknn` HER KEREDE 0 kutu buluyordu

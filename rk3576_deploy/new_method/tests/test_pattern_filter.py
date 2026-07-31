@@ -2,6 +2,7 @@ from roles import RawOCRBox
 from pattern_filter import (
     classify_header_pattern, is_ratio_box, is_mean_box, is_id_code,
     has_no_cuff_indicator, build_bp_composites, is_placeholder_text,
+    extract_ratio_text,
 )
 from config.settings import load_vocabulary
 
@@ -48,6 +49,19 @@ def test_ratio_and_mean_boxes():
     assert is_mean_box("94") is False
 
 
+def test_ratio_box_accepts_merged_keyword_prefix():
+    """Regression test: the RK3576/RKNN port's detector merges the "Sys."
+    keyword and the ratio into ONE box's text ("sys.122/80") instead of two
+    separate boxes like PaddleOCR (PC) produces - is_ratio_box must accept
+    this too, or NBP never forms a composite at all (confirmed missing on
+    real board output: vitals had no "NBP" key whatsoever)."""
+    assert is_ratio_box("sys.122/80") is True
+    assert is_ratio_box("Sys.122/80") is True
+    assert is_ratio_box("dia122/80") is True
+    assert extract_ratio_text("sys.122/80") == "122/80"
+    assert extract_ratio_text("122/80") == "122/80"  # unchanged when no prefix
+
+
 def test_no_cuff_indicator():
     boxes = [RawOCRBox("xNBP No Cuff", 0.98, (5, 521, 296, 564))]
     assert has_no_cuff_indicator(boxes) is True
@@ -67,6 +81,25 @@ def test_build_bp_composites_nbp_fixture1():
     assert len(consumed) == 3
     ratio_box, mean_box = composite_boxes["NBP"]
     assert ratio_box.text == "122/80"
+    assert mean_box.text == "(94)"
+
+
+def test_build_bp_composites_merged_keyword_ratio_box():
+    """Regression test for the RK3576/RKNN board's NBP-never-appears bug:
+    no separate "Sys." box exists (the detector merged it into the ratio's
+    own text), so the nearby-keyword fallback has nothing to find - the
+    ratio's OWN text must be recognized as a self-labeled NBP anchor."""
+    boxes = [
+        RawOCRBox("sys.122/80", 1.00, (52, 495, 194, 536)),
+        RawOCRBox("(94)", 1.00, (89, 540, 168, 585)),
+    ]
+    composites, composite_boxes, consumed = build_bp_composites(
+        boxes, vital_label_boxes={}, vocabulary=VOCAB, cluster_distance=200.0
+    )
+    assert composites == {"NBP": "122/80 (94)"}
+    assert len(consumed) == 2
+    ratio_box, mean_box = composite_boxes["NBP"]
+    assert ratio_box.text == "sys.122/80"  # original box preserved, only display text is cleaned
     assert mean_box.text == "(94)"
 
 
