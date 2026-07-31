@@ -60,9 +60,14 @@ def test_build_bp_composites_nbp_fixture1():
         RawOCRBox("122/80", 1.00, (52, 495, 194, 536)),
         RawOCRBox("(94)", 1.00, (89, 540, 168, 585)),
     ]
-    composites, consumed = build_bp_composites(boxes, vital_label_boxes={}, vocabulary=VOCAB, cluster_distance=200.0)
+    composites, composite_boxes, consumed = build_bp_composites(
+        boxes, vital_label_boxes={}, vocabulary=VOCAB, cluster_distance=200.0
+    )
     assert composites == {"NBP": "122/80 (94)"}
     assert len(consumed) == 3
+    ratio_box, mean_box = composite_boxes["NBP"]
+    assert ratio_box.text == "122/80"
+    assert mean_box.text == "(94)"
 
 
 def test_build_bp_composites_abp_pap_fixture2():
@@ -74,12 +79,16 @@ def test_build_bp_composites_abp_pap_fixture2():
         RawOCRBox("24/10", 1.00, (941, 339, 1048, 372)),
         RawOCRBox("(14)", 1.00, (936, 377, 1005, 413)),
     ]
-    composites, consumed = build_bp_composites(
+    composites, composite_boxes, consumed = build_bp_composites(
         boxes, vital_label_boxes={"ABP": abp_label, "PAP": pap_label},
         vocabulary=VOCAB, cluster_distance=192.0,
     )
     assert composites == {"ABP": "125/84 (98)", "PAP": "24/10 (14)"}
     assert len(consumed) == 4
+    assert composite_boxes["ABP"][0].text == "125/84"
+    assert composite_boxes["ABP"][1].text == "(98)"
+    assert composite_boxes["PAP"][0].text == "24/10"
+    assert composite_boxes["PAP"][1].text == "(14)"
 
 
 def test_build_bp_composites_ratio_anchors_by_top_left_not_center():
@@ -101,7 +110,7 @@ def test_build_bp_composites_ratio_anchors_by_top_left_not_center():
         RawOCRBox("125/84", 0.95, (921, 246, 1049, 279)),
         RawOCRBox("24/10", 1.00, (941, 339, 1048, 372)),
     ]
-    composites, _consumed = build_bp_composites(
+    composites, _composite_boxes, _consumed = build_bp_composites(
         boxes, vital_label_boxes=labels, vocabulary=VOCAB, cluster_distance=192.0,
     )
     assert composites == {"ABP": "125/84", "PAP": "24/10"}
@@ -117,7 +126,7 @@ def test_build_bp_composites_ratio_prefers_own_label_over_label_below():
         "MAP": RawOCRBox("MAP", 1.00, (862, 422, 896, 434)),
     }
     boxes = [RawOCRBox("115/81", 1.00, (880, 358, 1008, 393))]
-    composites, _consumed = build_bp_composites(
+    composites, _composite_boxes, _consumed = build_bp_composites(
         boxes, vital_label_boxes=labels, vocabulary=VOCAB, cluster_distance=165.0,
     )
     assert composites == {"ABP": "115/81"}

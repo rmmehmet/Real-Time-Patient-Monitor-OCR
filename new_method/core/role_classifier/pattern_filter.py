@@ -62,7 +62,7 @@ def build_bp_composites(
     vital_label_boxes: Dict[str, RawOCRBox],
     vocabulary: dict,
     cluster_distance: float,
-) -> Tuple[Dict[str, str], Set[int]]:
+) -> Tuple[Dict[str, str], Dict[str, Tuple[RawOCRBox, Optional[RawOCRBox]]], Set[int]]:
     """Finds every ratio-box ("122/80") and attaches it to the nearest
     known VITAL_LABEL within cluster_distance; if none is close enough,
     falls back to treating a nearby bp_component_keyword ("Sys"/"Sys.") as
@@ -72,9 +72,16 @@ def build_bp_composites(
     directly - see the plan's fixture-2 ABP/PAP walkthrough for why this
     ordering matters when two BP blocks sit close together).
 
-    Returns ({canonical_label: "sys/dia (mean)"}, {id(box), ...} of every
-    ratio/mean/bp-keyword box that was consumed into a composite - the
-    caller must exclude these from further generic numeric clustering).
+    Returns:
+      - {canonical_label: "sys/dia (mean)"}
+      - {canonical_label: (ratio_box, mean_box_or_None)} - the actual boxes
+        that produced each composite's text, needed by
+        core/screen_tracker.py to re-crop+recognize exactly these two boxes
+        every tracking frame instead of re-running full detection (see the
+        Faz B plan's reference-building step).
+      - {id(box), ...} of every ratio/mean/bp-keyword box that was consumed
+        into a composite - the caller must exclude these from further
+        generic numeric clustering.
     """
     ratio_boxes = [b for b in boxes if is_ratio_box(b.text)]
     mean_boxes = [b for b in boxes if is_mean_box(b.text)]
@@ -130,14 +137,16 @@ def build_bp_composites(
             consumed.add(id(mean))
 
     composites: Dict[str, str] = {}
+    composite_boxes: Dict[str, Tuple[RawOCRBox, Optional[RawOCRBox]]] = {}
     for ratio in ratio_boxes:
         label = ratio_anchor.get(id(ratio))
         if label is None:
             continue
-        text = ratio.text.strip()
         mean = mean_for_ratio.get(id(ratio))
+        text = ratio.text.strip()
         if mean is not None:
             text = f"{text} {mean.text.strip()}"
         composites[label] = text
+        composite_boxes[label] = (ratio, mean)
 
-    return composites, consumed
+    return composites, composite_boxes, consumed

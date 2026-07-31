@@ -60,6 +60,25 @@ class Settings:
     # false match here would wrongly anchor an NBP block.
     bp_keyword_fuzzy_threshold: float = 90.0
 
+    # --- Faz B: core/screen_tracker.py ---
+    # How many CONSECUTIVE cold-mode frames must report the exact same set
+    # of confidently-read vitals before a reference is locked. An unstable
+    # startup (still loading, a frame mid-transition) must never lock a bad
+    # reference - see try_build_reference's docstring for why this counts
+    # the empirically-observed stable label SET rather than requiring a
+    # hardcoded expected-vitals list (this project's alias table spans 3
+    # different monitor brands at once; no single list of "the" expected
+    # vitals would ever all appear together on one real screen).
+    reference_lock_frames: int = 3
+    # Once tracking, how often (wall-clock seconds) to spend one frame on a
+    # full re-detect + label-only re-recognize to confirm the layout hasn't
+    # changed, instead of trusting the locked reference forever.
+    verify_interval_sec: float = 5.0
+    # verify_reference: fraction of the reference's OWN labels that must
+    # still read back correctly (by canonical_labels.normalize_label,
+    # tolerant of OCR noise) for the layout to be judged unchanged.
+    label_match_quorum_ratio: float = 0.7
+
 
 SETTINGS = Settings()
 

@@ -131,3 +131,20 @@ def test_duplicate_label_candidate_prefers_box_with_numeric_neighbors():
     assert result.vitals["Tperi"]["raw_label"] == "Tperi"
     assert result.vitals["Tperi"]["value"] == "98.8"
     assert result.vitals["Tperi"]["status"] == "OK"
+
+
+def test_fixture1_tracking_boxes_exposed_for_ok_vitals():
+    # Faz B (screen_tracker.py) reads these to build a reference - simple
+    # vitals expose exactly their value_box; NBP (no literal label here,
+    # anchored via the Sys. keyword fallback) exposes ratio+mean but no
+    # label_box; a vital with no confident value contributes nothing.
+    dump = load_fixture("sample_raw_ocr_dump.json")
+    result = classify_frame(_boxes_from_fixture(dump), dump["frame_width"], dump["frame_height"], VOCAB, VITALS)
+
+    assert result.label_boxes["HR"].text == "HR"
+    assert [b.text for b in result.value_source_boxes["HR"]] == ["83"]
+
+    assert "NBP" not in result.label_boxes  # no plain "NBP" text in this fixture
+    assert [b.text for b in result.value_source_boxes["NBP"]] == ["122/80", "(94)"]
+
+    assert "imCO2" not in result.value_source_boxes  # label present, no confident value

@@ -52,6 +52,13 @@ class FrameResult:
     chrome: List[str] = field(default_factory=list)
     header: List[str] = field(default_factory=list)
     unknown: List[RawOCRBox] = field(default_factory=list)
+    # Faz B (screen_tracker.py) fields - which raw box(es) produced each
+    # vital's label/value this frame, so a reference can be built without
+    # re-deriving positions from scratch. A label only appears here if its
+    # status this frame is OK (a real value/composite was read) - a vital
+    # with no confident value contributes nothing to track.
+    label_boxes: Dict[str, RawOCRBox] = field(default_factory=dict)
+    value_source_boxes: Dict[str, List[RawOCRBox]] = field(default_factory=dict)
 
 
 def classify_frame(
@@ -140,7 +147,7 @@ def classify_frame(
     remaining = [b for b in remaining if id(b) not in _matched_ids]
 
     # 5. NBP/ABP/PAP-style composite values
-    composites, consumed_ids = build_bp_composites(remaining, label_boxes, vocabulary, cluster_distance)
+    composites, composite_boxes, consumed_ids = build_bp_composites(remaining, label_boxes, vocabulary, cluster_distance)
     remaining = [b for b in remaining if id(b) not in consumed_ids]
 
     # 6. generic ID-code header fallback (runs AFTER label matching, so
@@ -178,6 +185,8 @@ def classify_frame(
     paired_values, _unmatched = pair_labels_to_values(label_boxes, value_candidates, pairing_max_distance)
 
     vitals: Dict[str, dict] = {}
+    result_label_boxes: Dict[str, RawOCRBox] = {}
+    result_value_source_boxes: Dict[str, List[RawOCRBox]] = {}
 
     for label, label_box in label_boxes.items():
         cluster_boxes = clusters.get(label, [])
@@ -187,6 +196,9 @@ def classify_frame(
                 "value": composites[label], "unit": None,
                 "status": VitalStatus.OK.value, "raw_label": raw_label_text[label],
             }
+            result_label_boxes[label] = label_box
+            ratio_box, mean_box = composite_boxes[label]
+            result_value_source_boxes[label] = [ratio_box] + ([mean_box] if mean_box is not None else [])
             continue
         status = resolve_status(
             value_box, cluster_boxes,
@@ -200,6 +212,9 @@ def classify_frame(
             "status": status.value,
             "raw_label": raw_label_text[label],
         }
+        if value_box is not None:
+            result_label_boxes[label] = label_box
+            result_value_source_boxes[label] = [value_box]
 
     for label, composite_value in composites.items():
         if label not in vitals:
@@ -207,6 +222,12 @@ def classify_frame(
                 "value": composite_value, "unit": None,
                 "status": VitalStatus.OK.value, "raw_label": label,
             }
+            # No literal label_box for this one (e.g. NBP's Sys-keyword
+            # fallback anchor, see build_bp_composites) - nothing to
+            # re-verify by label text later, but the value is still
+            # trackable via its own ratio/mean boxes.
+            ratio_box, mean_box = composite_boxes[label]
+            result_value_source_boxes[label] = [ratio_box] + ([mean_box] if mean_box is not None else [])
 
     if "NBP" not in vitals and nbp_no_cuff:
         vitals["NBP"] = {"value": None, "unit": None, "status": VitalStatus.NO_CUFF.value, "raw_label": "NBP"}
@@ -222,4 +243,7 @@ def classify_frame(
 
     unknown = [b for b in remaining if id(b) not in claimed_numeric_ids]
 
-    return FrameResult(vitals=vitals, chrome=chrome, header=header, unknown=unknown)
+    return FrameResult(
+        vitals=vitals, chrome=chrome, header=header, unknown=unknown,
+        label_boxes=result_label_boxes, value_source_boxes=result_value_source_boxes,
+    )
