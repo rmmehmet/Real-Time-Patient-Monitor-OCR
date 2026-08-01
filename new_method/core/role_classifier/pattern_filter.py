@@ -154,6 +154,24 @@ def build_bp_composites(
 
 _HIGH_SEVERITY_WORDS = {"high", "hi"}
 _LOW_SEVERITY_WORDS = {"low", "lo"}
+_DECORATIVE_CHARS_RE = re.compile(r"[^a-z0-9]")
+
+
+def _strip_decorative_chars(text: str) -> str:
+    """Drops anything that isn't a letter/digit - monitors render an alarm
+    banner's label with decorative marks glued on (e.g. "** Tperi High"),
+    same shape screen_events.py::detect_alarm_banner already tolerates via
+    normalize_label's fuzzy matching. Not monitor-specific: any punctuation/
+    symbol is treated as noise, not just "*"."""
+    return _DECORATIVE_CHARS_RE.sub("", text.strip().lower())
+
+
+def _is_decorative_token(token: str) -> bool:
+    """True for a whitespace-split token with no letters/digits at all
+    (e.g. "**", "--") - a real monitor alarm banner wraps BOTH sides
+    ("** Tperi High **"), not just the label side, so these have to be
+    dropped wherever they land, not just stripped from a label prefix."""
+    return not any(ch.isalnum() for ch in token)
 
 
 def strip_trailing_severity_word(text: str, vocabulary: dict) -> str:
@@ -198,8 +216,13 @@ def detect_alarm_severity(
     Handles both real fixture patterns, same as build_bp_composites'
     ratio/keyword anchoring:
       - a single OCR box reading "<label> <severity>" combined (e.g.
-        "Tperi High") - the prefix before the severity word must match a
-        known label's own canonical name (case-insensitive).
+        "Tperi High", or an alarm banner wrapped in decorative marks on
+        BOTH sides, "** Tperi High **") - decorative-only tokens (no
+        letter/digit at all, wherever they land - leading, trailing, or
+        between words) are dropped before matching; the remaining prefix
+        must match a known label's own canonical name, case-insensitive and
+        ignoring any decorative characters still glued onto individual
+        tokens (e.g. "High**").
       - the label and severity word as two separate boxes - matched by
         geometry (label_candidate_distance, same asymmetric candidate-vs-
         label measure the rest of this module uses), not center-to-center.
@@ -209,30 +232,38 @@ def detect_alarm_severity(
     capped distance - never guess when nothing is close enough)."""
     severity_words = {w.strip().lower() for w in vocabulary.get("alarm_severity_words", [])}
     canonical_by_lower = {canonical.strip().lower(): canonical for canonical in label_boxes}
+    canonical_by_stripped = {_strip_decorative_chars(canonical): canonical for canonical in label_boxes}
 
     result: Dict[str, str] = {}
     for box in boxes:
         text = box.text.strip()
-        tokens = text.split()
-
-        # Combined string: "<label> <severity>" in one box.
-        if len(tokens) >= 2 and tokens[-1].strip().lower() in severity_words:
-            severity = _severity_from_word(tokens[-1])
-            prefix = " ".join(tokens[:-1]).strip().lower()
-            canonical = canonical_by_lower.get(prefix)
-            if canonical is not None and severity is not None:
-                result[canonical] = severity
+        tokens = [t for t in text.split() if not _is_decorative_token(t)]
+        if not tokens:
+            continue
+        last_stripped = _strip_decorative_chars(tokens[-1])
+        if last_stripped not in severity_words:
+            continue
+        severity = _severity_from_word(last_stripped)
+        if severity is None:
             continue
 
-        # Standalone severity word - attach to the nearest label by geometry.
-        if text.lower() in severity_words:
-            severity = _severity_from_word(text)
+        if len(tokens) >= 2:
+            # Combined string: "<label> <severity>" (decorative noise
+            # already dropped from `tokens` above).
+            prefix = " ".join(tokens[:-1]).strip().lower()
+            canonical = canonical_by_lower.get(prefix)
+            if canonical is None:
+                canonical = canonical_by_stripped.get(_strip_decorative_chars(prefix))
+            if canonical is not None:
+                result[canonical] = severity
+        else:
+            # Standalone severity word - attach to the nearest label by geometry.
             best_label, best_d = None, float("inf")
             for canonical, label_box in label_boxes.items():
                 d = label_candidate_distance(box.bbox, label_box.bbox)
                 if d < best_d:
                     best_label, best_d = canonical, d
-            if best_label is not None and best_d <= cluster_distance and severity is not None:
+            if best_label is not None and best_d <= cluster_distance:
                 result[best_label] = severity
 
     return result

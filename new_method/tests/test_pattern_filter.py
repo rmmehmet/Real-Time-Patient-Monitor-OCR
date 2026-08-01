@@ -142,6 +142,34 @@ def test_detect_alarm_severity_combined_string_one_box():
     assert result == {"Tperi": "HIGH"}
 
 
+def test_detect_alarm_severity_combined_string_with_banner_decoration():
+    # Real monitor rendering: the top-of-screen alarm banner glues decorative
+    # marks onto the label ("** Tperi High"), same shape
+    # screen_events.py::detect_alarm_banner already tolerates via
+    # normalize_label's fuzzy matching - detect_alarm_severity must too.
+    label_boxes = {"Tperi": RawOCRBox("Tperi", 1.00, (294, 33, 340, 65))}
+    boxes = [RawOCRBox("** Tperi High", 0.90, (294, 33, 394, 65))]
+    result = detect_alarm_severity(boxes, label_boxes, VOCAB, cluster_distance=192.0)
+    assert result == {"Tperi": "HIGH"}
+
+
+def test_detect_alarm_severity_combined_string_wrapped_both_sides():
+    # Real monitor banners often wrap BOTH sides ("** Tperi High **") - the
+    # trailing "**" must not stop the LAST real token ("High") from still
+    # being recognized as the severity word.
+    label_boxes = {"Tperi": RawOCRBox("Tperi", 1.00, (294, 33, 340, 65))}
+    boxes = [RawOCRBox("** Tperi High **", 0.90, (294, 33, 394, 65))]
+    result = detect_alarm_severity(boxes, label_boxes, VOCAB, cluster_distance=192.0)
+    assert result == {"Tperi": "HIGH"}
+
+
+def test_detect_alarm_severity_standalone_word_wrapped_in_decoration():
+    label_boxes = {"HR": RawOCRBox("HR", 1.00, (865, 68, 907, 94))}
+    boxes = [RawOCRBox("** High **", 0.90, (908, 68, 950, 94))]
+    result = detect_alarm_severity(boxes, label_boxes, VOCAB, cluster_distance=192.0)
+    assert result == {"HR": "HIGH"}
+
+
 def test_detect_alarm_severity_split_across_two_boxes():
     # OCR read the label and severity word as two separate boxes, close
     # together - matched by geometry, same as build_bp_composites' anchoring.

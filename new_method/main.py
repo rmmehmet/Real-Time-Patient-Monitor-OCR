@@ -37,7 +37,7 @@ sys.path.insert(0, os.path.join(_HERE, "core", "role_classifier"))
 
 import cv2
 
-from annotate import draw_status_line, draw_vitals_panel
+from annotate import draw_alarm_and_llm_panel, draw_status_line, draw_vitals_panel
 from pipeline import VitalsPipeline, decide_frame_kind
 from video_source import VideoSource
 
@@ -59,6 +59,13 @@ def parse_args() -> argparse.Namespace:
         help="Path to a HuggingFace model dir (e.g. models/Qwen2.5-0.5B-Instruct) to enable Faz C's "
              "screen-state classifier for real on PC/GPU (core/llm_engine.py, transformers-backed - "
              "NOT the RKLLM/board format). Off by default.",
+    )
+    parser.add_argument(
+        "--persistent-loss-cycles", type=int, default=None,
+        help="Override config/settings.py's persistent_loss_cycles (default 3, ~15s at the default "
+             "verify_interval_sec=5.0) - how many CONSECUTIVE VERIFY-quorum failures before Faz C's "
+             "screen-state LLM fires. Lower it (e.g. 1) to test the LLM path without waiting for a "
+             "real 15s+ reference loss.",
     )
     return parser.parse_args()
 
@@ -112,7 +119,11 @@ def main() -> None:
     if args.screen_state_llm is not None:
         from llm_engine import TransformersLlmEngine
         llm_engine = TransformersLlmEngine(model_path=args.screen_state_llm)
-    pipeline = VitalsPipeline(screen_tracking_enabled=not args.no_screen_tracking, llm_call=llm_engine)
+    pipeline = VitalsPipeline(
+        screen_tracking_enabled=not args.no_screen_tracking,
+        llm_call=llm_engine,
+        persistent_loss_cycles=args.persistent_loss_cycles,
+    )
     frame_count = 0
     prev_time = time.time()
     stop_event = threading.Event()
@@ -176,6 +187,7 @@ def main() -> None:
                     output = frame.copy()
                     if result is not None:
                         draw_vitals_panel(output, result.vitals)
+                        draw_alarm_and_llm_panel(output, result.vitals, pipeline.screen_mode_hint)
                     draw_status_line(output, f"FPS: {fps:.1f}")
                     cv2.imshow(WINDOW_NAME, output)
                     key = cv2.waitKey(1) & 0xFF

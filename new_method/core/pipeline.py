@@ -33,7 +33,7 @@ frames (a "tracking" kind frame has no detect step to overlap with anything).
 """
 import threading
 import time
-from typing import Callable, Optional
+from typing import Callable, Dict, Optional
 
 import numpy as np
 
@@ -77,6 +77,7 @@ class VitalsPipeline:
         vocabulary: dict = None,
         expected_vitals: dict = None,
         llm_call: Optional[Callable[[str, str], str]] = None,
+        persistent_loss_cycles: int = None,
     ):
         self._engine = engine or OCREngine()
         # Loaded ONCE here, not per-frame (classify_frame's own defaults
@@ -84,7 +85,9 @@ class VitalsPipeline:
         # for the occasional unit-test call, wasteful for a real-time loop).
         self._vocabulary = vocabulary if vocabulary is not None else load_vocabulary()
         self._expected_vitals = expected_vitals if expected_vitals is not None else load_expected_vitals()
-        self._tracker_state = ScreenTrackerState() if screen_tracking_enabled else None
+        self._tracker_state = (
+            ScreenTrackerState(persistent_loss_cycles=persistent_loss_cycles) if screen_tracking_enabled else None
+        )
         self._last_result: FrameResult = FrameResult()
         # Faz C (screen_state_classifier.py) - real RKLLM inference only
         # runs board-side (see that module's docstring), so this is None
@@ -92,6 +95,15 @@ class VitalsPipeline:
         self._llm_call = llm_call
         self._screen_mode_hint: Optional[str] = None
         self._screen_state_thread: Optional[threading.Thread] = None
+        # Faz C (deterministic alarm severity) - detect_alarm_severity only
+        # runs inside classify_frame, i.e. only on "full"/"verify" frames;
+        # TRACKING frames (read_tracking_frame) never re-run role
+        # classification and hardcode status=OK. This cache lets an alarm
+        # confirmed at the last full/verify frame survive across the
+        # TRACKING frames in between, instead of vanishing the instant
+        # read_tracking_frame's own OK stomps it - see
+        # docs/superpowers/specs/2026-08-01-tracking-mode-alarm-persistence-design.md.
+        self._last_alarm_severities: Dict[str, str] = {}
 
     @property
     def tracker_state(self) -> Optional[ScreenTrackerState]:
@@ -131,6 +143,7 @@ class VitalsPipeline:
             vocabulary=self._vocabulary, expected_vitals=self._expected_vitals,
         )
         result.alarm_banners = detect_alarm_banner(result, self._expected_vitals)
+        self._update_alarm_cache(result)
         self._last_result = result
         self._maybe_lock_reference(result)
         return result
@@ -138,9 +151,24 @@ class VitalsPipeline:
     def handle_tracking_frame(self, frame: np.ndarray) -> FrameResult:
         _mode, reference, _elapsed = self._tracker_state.snapshot()
         vitals = read_tracking_frame(self._engine, frame, reference)
+        for label, info in vitals.items():
+            cached_status = self._last_alarm_severities.get(label)
+            if cached_status is not None:
+                info["status"] = cached_status
         result = FrameResult(vitals=vitals)
         self._last_result = result
         return result
+
+    def _update_alarm_cache(self, result: FrameResult) -> None:
+        """Refreshed every full/verify classify_frame call (the only place
+        detect_alarm_severity runs) - a vital keeps its cached ALARM_HIGH/LOW
+        only until a fresh full/verify frame either confirms or clears it."""
+        for label, info in result.vitals.items():
+            status = info.get("status")
+            if status in ("ALARM_HIGH", "ALARM_LOW"):
+                self._last_alarm_severities[label] = status
+            else:
+                self._last_alarm_severities.pop(label, None)
 
     def handle_verify_frame(self, frame: np.ndarray, dt_boxes=None) -> FrameResult:
         """A full classify_frame() - see extend_or_verify_reference's
@@ -159,6 +187,7 @@ class VitalsPipeline:
             vocabulary=self._vocabulary, expected_vitals=self._expected_vitals,
         )
         result.alarm_banners = detect_alarm_banner(result, self._expected_vitals)
+        self._update_alarm_cache(result)
         self._last_result = result
 
         if reference is None:

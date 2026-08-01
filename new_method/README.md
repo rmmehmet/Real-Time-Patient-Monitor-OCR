@@ -32,10 +32,13 @@ Kod veya koordinat değişikliği GEREKMEZ. Sadece:
 
 Varsayılan olarak bir GUI penceresi açılır: video karesinin üzerine sol üstte
 her vital için `label: value unit [status]` satırları (VitalStatus'e göre
-renkli - yeşil=OK, turuncu=NO_SIGNAL/NO_CUFF, sarı=NO_VALUE, kırmızı=UNKNOWN)
-ve sol altta FPS bilgisi çizilir (`core/annotate.py`), `q` ile pencere kapatılır.
-`FrameResult` Faz A'da vital başına bbox tutmuyor, o yüzden ekrandaki gerçek
-rakamların üzerine kutu çizilmiyor - panel ayrı bir overlay olarak duruyor.
+renkli - yeşil=OK, turuncu=NO_SIGNAL/NO_CUFF, sarı=NO_VALUE, kırmızı=UNKNOWN),
+sağ üstte aktif alarmlar + Faz C'nin ekran-modu tahmini (`draw_alarm_and_llm_
+panel` - `"ALARMS: Tperi HIGH"` / `"ALARMS: none"`, `"SCREEN MODE: <hint>"` /
+`"SCREEN MODE: -"` hiç tetiklenmediyse) ve sol altta FPS bilgisi çizilir
+(`core/annotate.py`), `q` ile pencere kapatılır. `FrameResult` Faz A'da vital
+başına bbox tutmuyor, o yüzden ekrandaki gerçek rakamların üzerine kutu
+çizilmiyor - paneller ayrı bir overlay olarak duruyor.
 
 ```bash
 python main.py --video "../media/MH Vitals.mp4" --every-n 30
@@ -364,12 +367,39 @@ doğrudan metin-tabanlı küçük bir LLM'e (Qwen2.5-0.5B-Instruct, RKLLM ile
   metni doğrudan okuyup en yakın vital label'a eşleştirerek) tespit ediliyor,
   ilgili vital'in `status` alanına yazılıyor - LLM'e giden özet bu bilgiyi
   MASKELİYOR (`ALARM_HIGH`/`ALARM_LOW` → `"OK"`), LLM'in kafasını
-  karıştırmasın diye.
+  karıştırmasın diye. `detect_alarm_severity` monitörün alarm banner'ının
+  gerçek metnini - tek taraflı (`"** Tperi High"`) veya İKİ taraflı
+  sarmalanmış (`"** Tperi High **"`, ki bu ikincisi gerçek videoda
+  görülen asıl şekil) - alfanümerik olmayan token'ları (nerede olursa
+  olsun: baştaki, sondaki, aradaki `**`) tamamen ATARAK eşleştiriyor;
+  herhangi bir monitöre özel sabit değil, genel bir kural.
+- **TRACKING modunda alarm'ın korunması:** `detect_alarm_severity` SADECE
+  `classify_frame` içinde (yani `full`/`verify` karelerinde) çalışıyor -
+  `core/screen_tracker.py::read_tracking_frame` TRACKING karelerinde hiç
+  rol sınıflandırması yapmıyor, her vital için `status=OK` sabit yazıyor.
+  `VitalsPipeline` bunu bir alarm cache'iyle telafi ediyor:
+  `_update_alarm_cache` her full/verify karede tespit edilen alarmı hatırlar
+  (temizlenirse siler), `handle_tracking_frame` bu cache'i sonraki TRACKING
+  karelerine uyguluyor - bir alarm en az bir sonraki `verify_interval_sec`
+  boyunca (~5sn) GUI'de görünür kalıyor, her tracking karesinde `OK`'a
+  geri düşmüyor (tasarım: `docs/superpowers/specs/2026-08-01-tracking-mode-
+  alarm-persistence-design.md`).
 - **PC/board ayrımı:** bu modüldeki gerçek LLM çağrısı enjekte edilebilir bir
   arayüz (`llm_call: Callable[[str], str]`) üzerinden yapılır - testler sahte
   bir çağrıyla çalışır. Gerçek RKLLM Runtime (C API) SADECE board'da (ARM/NPU)
   çalışabilir; PC/x86 tarafında sadece dönüşüm (rkllm-toolkit) çalıştırılabilir.
   Board-side entegrasyon `rk3576_deploy/`'un ayrı, gelecekteki bir işi.
+- **GUI görünürlüğü:** aktif alarmlar (`detect_alarm_severity`) ve
+  `screen_mode_hint` GUI'de sağ üst köşede ayrı bir panelle özetleniyor (bkz.
+  yukarıdaki "Çalıştırma" bölümü, `core/annotate.py::draw_alarm_and_llm_panel`
+  - tasarım: `docs/superpowers/specs/2026-08-01-alarm-llm-overlay-panel-design.md`).
+- **Gerçek videoda test ederken:** LLM sadece referans 3 ardışık VERIFY
+  döngüsü (~15sn, `verify_interval_sec × persistent_loss_cycles`) boyunca
+  kaybolursa tetikleniyor - stabil bir monitör videosunda hiç ateşlenmeyebilir
+  (bu beklenen davranış, bug değil). Tetiklenmeyi test etmek için eşiği
+  geçici düşür: `--persistent-loss-cycles 1` (~5sn'de bir tetikler).
+  Tetiklendiğinde konsola `[screen_state_classifier] screen_mode_hint=...`
+  yazılır (GUI panelinden bağımsız, panel görünmese bile bunu kontrol et).
 
 ### Bilinen sonraki adımlar (bu Faz B geçişinde yapılmadı)
 
