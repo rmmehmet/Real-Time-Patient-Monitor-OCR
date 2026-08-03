@@ -169,13 +169,23 @@ def main() -> None:
                         paused = last_layout.paused if last_layout is not None else None
                     else:
                         mode, paused = "no-tracking", None
+                    # Resolved alarm severity per vital (detect_alarm_severity's
+                    # actual ALARM_HIGH/LOW verdict, same source
+                    # draw_alarm_and_llm_panel's GUI "ALARMS: ..." line
+                    # reads) - printed here too so the alarm module's real
+                    # state is visible without the GUI window open.
+                    active_alarms = [
+                        f"{label} {info['status'].split('_', 1)[1]}"
+                        for label, info in sorted(result.vitals.items())
+                        if info.get("status") in ("ALARM_HIGH", "ALARM_LOW")
+                    ]
                     line = f"frame={frame_count} kind={kind} mode={mode} paused={paused} vitals={readable}"
+                    line += f" active_alarms={active_alarms if active_alarms else 'none'}"
                     if result.alarm_banners:
-                        line += f" alarms={[(b.vital, b.banner_text) for b in result.alarm_banners]}"
+                        line += f" alarm_banners={[(b.vital, b.banner_text) for b in result.alarm_banners]}"
                     if result.screen_change is not None:
                         line += f" screen_change={result.screen_change}"
-                    if pipeline.screen_mode_hint is not None:
-                        line += f" screen_mode_hint={pipeline.screen_mode_hint}"
+                    line += f" screen_mode_hint={pipeline.screen_mode_hint if pipeline.screen_mode_hint is not None else '-'}"
                     print(line)
                 else:
                     result = None

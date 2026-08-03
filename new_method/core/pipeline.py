@@ -104,6 +104,11 @@ class VitalsPipeline:
         # read_tracking_frame's own OK stomps it - see
         # docs/superpowers/specs/2026-08-01-tracking-mode-alarm-persistence-design.md.
         self._last_alarm_severities: Dict[str, str] = {}
+        # See handle_verify_frame's own comment: guarantees one
+        # screen_state_classifier call on the first VERIFY cycle of a run,
+        # independent of whether a real persistent reference loss ever
+        # happens.
+        self._screen_state_primed = False
 
     @property
     def tracker_state(self) -> Optional[ScreenTrackerState]:
@@ -189,6 +194,21 @@ class VitalsPipeline:
         result.alarm_banners = detect_alarm_banner(result, self._expected_vitals)
         self._update_alarm_cache(result)
         self._last_result = result
+
+        if not self._screen_state_primed:
+            # Guaranteed one-shot trigger, independent of the persistent-
+            # loss mechanism below: on a stable video the reference never
+            # gets lost for 3 consecutive VERIFY cycles, so
+            # _maybe_trigger_screen_state_classification could otherwise
+            # go the entire run without ever firing - leaving no evidence
+            # Faz C's LLM wiring (thread, console print, GUI panel) is
+            # actually working. Firing it once on the very first VERIFY
+            # cycle of a run (~verify_interval_sec after start) gives an
+            # early, real screen_mode_hint for every run while leaving the
+            # loss-triggered mechanism below untouched for its own job
+            # (detecting genuine, ongoing screen-state changes).
+            self._screen_state_primed = True
+            self._maybe_trigger_screen_state_classification(result)
 
         if reference is None:
             # Race between main.py's producer (decides frame kind ONE
