@@ -266,6 +266,58 @@ def test_detect_alarm_severity_banner_row_not_confused_with_row_below():
     assert result == {"HR": "LOW", "etCO2": "LOW"}
 
 
+def test_detect_alarm_severity_named_condition_with_explicit_vital_in_parens():
+    # Real bug (2nd screenshot report): "*** BRADY (Pulse)" names the vital
+    # explicitly in parentheses - even more reliable than the implicit
+    # "EXTREME BRADY" form (no vital guessing needed at all), geometry-
+    # independent like the plain named-condition case.
+    label_boxes = {
+        "Pulse": RawOCRBox("Pulse", 1.00, (951.0, 605.0, 1078.0, 671.0)),
+        "HR": RawOCRBox("HR", 1.00, (1266.0, 56.0, 1342.0, 112.0)),
+    }
+    boxes = [RawOCRBox("*** BRADY (Pulse)", 0.90, (1144.0, 12.0, 1444.0, 62.0))]
+    result = detect_alarm_severity(
+        boxes, label_boxes, VOCAB, cluster_distance=1896 * 0.15, expected_vitals=EXPECTED_VITALS,
+    )
+    assert result == {"Pulse": "LOW"}
+
+
+def test_detect_alarm_severity_named_condition_explicit_vital_variants():
+    label_boxes = {"Pulse": RawOCRBox("Pulse", 1.00, (951.0, 605.0, 1078.0, 671.0))}
+    for text, expected in [
+        ("BRADY (Pulse)", "LOW"), ("TACHY (Pulse)", "HIGH"), ("ASYSTOLE(Pulse)", "LOW"),
+    ]:
+        boxes = [RawOCRBox(text, 0.90, (1144.0, 12.0, 1444.0, 62.0))]
+        result = detect_alarm_severity(
+            boxes, label_boxes, VOCAB, cluster_distance=1896 * 0.15, expected_vitals=EXPECTED_VITALS,
+        )
+        assert result == {"Pulse": expected}, text
+
+
+def test_detect_alarm_severity_explicit_vital_paren_needs_expected_vitals():
+    # Backward compatible: without expected_vitals, this pattern can't
+    # normalize the parenthesized vital name, so it's silently skipped -
+    # same as the banner-row text match's own compatibility guarantee.
+    label_boxes = {"Pulse": RawOCRBox("Pulse", 1.00, (951.0, 605.0, 1078.0, 671.0))}
+    boxes = [RawOCRBox("*** BRADY (Pulse)", 0.90, (1144.0, 12.0, 1444.0, 62.0))]
+    assert detect_alarm_severity(boxes, label_boxes, VOCAB, cluster_distance=1896 * 0.15) == {}
+
+
+def test_detect_alarm_severity_standalone_word_far_banner_row_real_screenshot():
+    # Real bug (1st screenshot report): "** Pulse" + "Low" as two boxes in
+    # the top banner strip, far from the real vitals-row Pulse label -
+    # same shape as the earlier etCO2 regression, different vital/monitor.
+    label_boxes = {"Pulse": RawOCRBox(" Pulse", 1.00, (943.0, 620.0, 1068.0, 679.0))}
+    boxes = [
+        RawOCRBox("** Pulse", 0.90, (451.0, 29.0, 612.0, 71.0)),
+        RawOCRBox("Low", 0.90, (886.0, 33.0, 950.0, 71.0)),
+    ]
+    result = detect_alarm_severity(
+        boxes, label_boxes, VOCAB, cluster_distance=1896 * 0.15, expected_vitals=EXPECTED_VITALS,
+    )
+    assert result == {"Pulse": "LOW"}
+
+
 def test_detect_alarm_severity_multiple_vitals():
     label_boxes = {
         "Tperi": RawOCRBox("Tperi", 1.00, (294, 33, 340, 65)),

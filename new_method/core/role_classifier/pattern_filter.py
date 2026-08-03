@@ -247,6 +247,52 @@ def _match_condition_alarm(joined_text: str, condition_words: Dict[str, Dict[str
     return None
 
 
+_PAREN_VITAL_RE = re.compile(r"\(([^)]+)\)\s*$")
+
+
+def _condition_severity_only(phrase: str, condition_words: Dict[str, Dict[str, List[str]]]) -> Optional[str]:
+    """Same phrase table as _match_condition_alarm, but returns just the
+    severity - used when the vital is already known some OTHER way (the
+    explicit "(<Vital>)" suffix _match_condition_with_explicit_vital
+    parses), so a condition word doesn't need its own vital guessed too."""
+    stripped = _strip_decorative_chars(phrase)
+    for by_severity in condition_words.values():
+        for severity, phrases in by_severity.items():
+            for candidate in phrases:
+                if _strip_decorative_chars(candidate) == stripped:
+                    return severity.strip().upper()
+    return None
+
+
+def _match_condition_with_explicit_vital(
+    tokens: List[str],
+    condition_words: Dict[str, Dict[str, List[str]]],
+    expected_vitals: Optional[Dict[str, List[str]]],
+) -> Optional[Tuple[str, str]]:
+    """Some monitors name the vital directly in the condition banner
+    itself (e.g. "*** BRADY (Pulse)") instead of leaving it implicit
+    (plain "EXTREME BRADY" - see _match_condition_alarm). More reliable
+    than guessing: the vital comes straight from inside the parentheses
+    (canonical_labels.normalize_label, same fuzzy matching every other
+    label lookup in this module uses), the severity from the condition
+    word preceding it (vital-agnostic lookup - _condition_severity_only).
+    Returns None (never raises) if either half doesn't resolve, or if
+    expected_vitals wasn't given at all."""
+    if expected_vitals is None or not tokens:
+        return None
+    joined = " ".join(tokens)
+    match = _PAREN_VITAL_RE.search(joined)
+    if match is None:
+        return None
+    canonical = normalize_label(match.group(1), expected_vitals)
+    if canonical is None:
+        return None
+    severity = _condition_severity_only(joined[:match.start()], condition_words)
+    if severity is None:
+        return None
+    return canonical, severity
+
+
 def detect_alarm_severity(
     boxes: List[RawOCRBox],
     label_boxes: Dict[str, RawOCRBox],
@@ -278,6 +324,11 @@ def detect_alarm_severity(
       - a named condition (config/vocabulary.yaml's alarm_condition_words,
         e.g. "EXTREME BRADY" -> HR/LOW) - matched by exact text, no
         geometry needed (the phrase itself already names the vital).
+      - a named condition that names its OWN vital explicitly, in
+        parentheses (e.g. "*** BRADY (Pulse)") - the vital comes straight
+        from inside the parentheses (normalize_label), the severity from
+        the condition word before it (vital-agnostic lookup) - even more
+        reliable than the previous bullet since nothing is guessed.
       - a standalone severity word (e.g. "Low") whose OWN alarm-banner
         strip also renders a duplicate/abbreviated mention of the vital's
         name right next to it (e.g. "** etCO2" + "Low" as two side-by-side
@@ -304,6 +355,12 @@ def detect_alarm_severity(
             continue
 
         if condition_words:
+            explicit_hit = _match_condition_with_explicit_vital(tokens, condition_words, expected_vitals)
+            if explicit_hit is not None:
+                vital, severity = explicit_hit
+                result[vital] = severity
+                continue
+
             joined = _strip_decorative_chars(" ".join(tokens))
             condition_hit = _match_condition_alarm(joined, condition_words)
             if condition_hit is not None:
