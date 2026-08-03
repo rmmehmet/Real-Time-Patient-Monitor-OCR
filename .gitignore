@@ -22,7 +22,7 @@ docs/
 .worktrees/
 .superpowers/
 
-# Converted RKLLM models (large binaries, e.g. new_method/models/*.rkllm)
+# Converted RKLLM models (large binaries, e.g. role_based_vital_ocr/models/*.rkllm)
 *.rkllm
 # RKLLM Runtime shared library (board-deployed alongside rkllm_engine.py,
 # not committed - same pattern as the *.rknn model files above).
@@ -30,7 +30,7 @@ librkllmrt.so
 
 # PC-side real LLM weights (transformers-backed core/llm_engine.py) -
 # large (~1GB), downloaded/copied locally, not committed.
-new_method/models/Qwen2.5-0.5B-Instruct/
+role_based_vital_ocr/models/Qwen2.5-0.5B-Instruct/
 *.safetensors
 
 # IDE

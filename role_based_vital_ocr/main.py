@@ -41,7 +41,7 @@ from annotate import draw_alarm_and_llm_panel, draw_status_line, draw_vitals_pan
 from pipeline import VitalsPipeline, decide_frame_kind
 from video_source import VideoSource
 
-WINDOW_NAME = "new_method - Faz B"
+WINDOW_NAME = "role_based_vital_ocr - Faz B"
 _STOP = object()  # producer -> consumer sentinel: source ended.
 
 

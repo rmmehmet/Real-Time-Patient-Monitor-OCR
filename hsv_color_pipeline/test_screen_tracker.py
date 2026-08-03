@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Stdlib unittest coverage for screen_tracker.py's pure logic (no pytest,
 per CLAUDE.md - this repo has no test suite/CI). Run directly:
-    python pc_pipeline/test_screen_tracker.py -v
+    python hsv_color_pipeline/test_screen_tracker.py -v
 """
 import unittest
 

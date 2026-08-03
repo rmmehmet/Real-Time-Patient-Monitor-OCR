@@ -1,4 +1,4 @@
-# vitals_ocr_v2 (new_method/) — Rol Tabanlı, Monitör-Bağımsız Vital OCR
+# role_based_vital_ocr/ — Rol Tabanlı, Monitör-Bağımsız Vital OCR
 
 **Faz A** kapsamı: mutlak piksel koordinatı olmadan (vocabulary + regex/pattern
 + göreli geometri ile) hasta monitörü ekranındaki CHROME/HEADER/VITAL_LABEL/
@@ -393,13 +393,97 @@ doğrudan metin-tabanlı küçük bir LLM'e (Qwen2.5-0.5B-Instruct, RKLLM ile
   `screen_mode_hint` GUI'de sağ üst köşede ayrı bir panelle özetleniyor (bkz.
   yukarıdaki "Çalıştırma" bölümü, `core/annotate.py::draw_alarm_and_llm_panel`
   - tasarım: `docs/superpowers/specs/2026-08-01-alarm-llm-overlay-panel-design.md`).
-- **Gerçek videoda test ederken:** LLM sadece referans 3 ardışık VERIFY
-  döngüsü (~15sn, `verify_interval_sec × persistent_loss_cycles`) boyunca
-  kaybolursa tetikleniyor - stabil bir monitör videosunda hiç ateşlenmeyebilir
-  (bu beklenen davranış, bug değil). Tetiklenmeyi test etmek için eşiği
-  geçici düşür: `--persistent-loss-cycles 1` (~5sn'de bir tetikler).
-  Tetiklendiğinde konsola `[screen_state_classifier] screen_mode_hint=...`
-  yazılır (GUI panelinden bağımsız, panel görünmese bile bunu kontrol et).
+- **Garanti ilk tetikleme (2026-08-03 düzeltmesi):** Yukarıdaki persistent-loss
+  mekanizması TEK BAŞINA yetersizdi - stabil bir videoda referans hiç
+  kaybolmayabilir, bu durumda LLM tüm run boyunca BİR KEZ bile çalışmaz
+  (`screen_mode_hint` sonsuza dek `None`/`-` kalır). `pipeline.py`'ye artık her
+  run'ın İLK VERIFY döngüsünde (kayıp olsun olmasın) bir kerelik garanti bir
+  tetikleme eklendi - persistent-loss mekanizması aynen üzerine eklenerek
+  korundu, kaldırılmadı. Tetiklendiğinde konsola
+  `[screen_state_classifier] screen_mode_hint=...` yazılır (GUI panelinden
+  bağımsız); `main.py`'nin her satırı da artık `screen_mode_hint=` alanını HER
+  ZAMAN gösterir (boşsa `-`, GUI'de görünmese bile terminalden takip edilebilir).
+  Persistent-loss eşiğini test için geçici düşürmek istersen: `--persistent-loss-cycles 1`.
+
+### Alarm modülü sağlamlaştırma — gerçek ekran görüntüleriyle (2026-08-03)
+
+`detect_alarm_severity` gerçek çalışan sistemden alınan ekran görüntüleriyle
+tek tek test edilerek üç ayrı, birbirinden bağımsız kök neden bulunup
+düzeltildi (173 test, 12 yeni regresyon testi):
+
+1. **İsimlendirilmiş durum alarmları** (ör. `"*** EXTREME BRADY"`) - ne vital
+   adı ne de düz bir High/Low kelimesi içeriyor, durumun KLİNİK ADI kendi
+   içinde hem vitali hem yönü ima ediyor. `config/vocabulary.yaml`'a yeni bir
+   `alarm_condition_words` sözlüğü eklendi (`{vital: {HIGH/LOW: [durum
+   isimleri]}}` - Brady/Tachy/Asystole/Desat/Apnea/Hiper-Hipotansiyon/
+   Hiper-Hipotermi gibi, marka-nötr ve genişletilebilir); metin bu isimlerden
+   biriyle (dekoratif işaretlerden arındırılmış) birebir eşleşirse doğrudan
+   ilgili vitale bağlanıyor.
+2. **Banner ile gerçek etiket arasındaki mesafe** - bazı monitörler banner'ı
+   (`"** etCO2"` + `"Low"`) İKİ AYRI kutuya bölüyor, bunlar ekranın ÜST
+   kısmında, gerçek vital etiketi ise ALT kısımdaki vitals satırında - aradaki
+   mesafe normal label↔value eşleştirmesi için kalibre edilmiş
+   `cluster_distance`'ın çok üzerinde. Çözüm: `"Low"` gibi tek başına duran bir
+   şiddet kelimesi artık önce KENDİ banner şeridindeki (dikey örtüşmesi kendi
+   yüksekliğinin en az yarısı olan) yakın metne bakıyor, sadece bu başarısız
+   olursa eski `label_boxes` geometri aramasına düşüyor. İlk denemede bir
+   gerileme de bulundu ve düzeltildi: banner şeridi vitals satırındaki gerçek
+   HR etiketinin hemen ÜSTÜNDE olduğundan basit bir dikey-merkez-mesafesi
+   testi HR'ı yanlışlıkla "aynı satır" sayıyordu; nihai test dikey ARALIĞIN
+   ÖRTÜŞME ORANINA bakıyor, salt mesafeye değil.
+3. **Parantez içinde açıkça belirtilen vital** (ör. `"*** BRADY (Pulse)"`) -
+   1. maddedeki örtük durumdan farklı olarak vital burada TAHMİN EDİLMİYOR,
+   doğrudan parantezden okunuyor (`_match_condition_with_explicit_vital`):
+   parantez içi `canonical_labels.normalize_label` ile vitale, parantez öncesi
+   durum kelimesi ise vitalden bağımsız bir aramayla şiddete çözülüyor - daha
+   da güvenilir, çünkü hiçbir şey tahmin edilmiyor.
+
+Üçü de gerçek ekran görüntüleri üzerinde uçtan uca (OCR → sınıflandırma →
+alarm durumu) doğrulandı. **Bu modül artık dondurulmuştur** - kullanıcı kararı
+gereği başka bir düzeltme planlanmıyor.
+
+### Ekran-durumu LLM sağlamlaştırma — kök neden analizi (2026-08-03)
+
+Faz C'nin `core/llm_engine.py` (PC-tarafı gerçek Qwen2.5-0.5B-Instruct
+backend'i) gerçek video testinde HİÇBİR ZAMAN anlamlı bir sonuç üretmediği
+fark edildi; sırayla dört kök neden bulunup düzeltildi:
+
+1. **Garanti olmayan tetikleme** - yukarıdaki "garanti ilk tetikleme" notuna
+   bkz.
+2. **Serbest üretimin talimatı takip etmemesi** - `model.generate()` gerçek
+   testte `"Tek Kelime: STOP"` gibi 5 kategoriden hiçbirine uymayan çıktılar
+   üretti, `parse_llm_output` bu yüzden HER ZAMAN sessizce `UNKNOWN`'a
+   düşüyordu. Çözüm: serbest üretim yerine, modelin her 5 kategori string'ini
+   üretme log-olabilirliğini (`_score_completion`) doğrudan skorlayıp en
+   yükseği seçmek - çıktı artık HER ZAMAN 5 kategoriden biri.
+3. **Bağlamdan bağımsız skorlama** - saf skorlama tek başına yetersizdi, 4
+   farklı gerçek senaryoda model HER SEFERİNDE aynı kategoriyi seçiyordu (ham
+   skorlar bağlamdan çok kategori string'inin kendi "yaygınlığına" göre
+   baskınlaşıyordu). Çözüm: few-shot örnekler (`screen_state_classifier.
+   FEW_SHOT_EXAMPLES` - her kategori için bir örnek) + PMI-tipi kalibrasyon
+   (her kategorinin skorundan, aynı kategorinin İÇERİKSİZ bir promptaki temel
+   skoru çıkarılıyor - "Calibrate Before Use", Zhao vd. 2021). Bu ikisi
+   birlikte 4/4 tutulan (held-out) sentetik senaryoda doğru sonuç verdi.
+4. **Yanlış sinyale güvenme (gerçek videoda bulundu)** - Anesthesia Scenario
+   videosunda 5/8 vital gerçekten aktif okunurken LLM `SETTINGS_MENU` dedi;
+   kök neden bu monitörün `"Setup"/"Trends"/"Alarms"` gibi TÜM gezinme
+   butonlarını HER ZAMAN (o menü açık olmasa bile) göstermesiydi - few-shot
+   örnekleri bu kelimeleri yanlışlıkla güçlü bir SETTINGS_MENU işareti olarak
+   öğretmişti. Çözüm, alarm şiddetiyle AYNI ilkeye dayanıyor: OCR'ın zaten
+   KESİN cevapladığı bir soruyu LLM'e sormamak. `cheap_prefilter`'a, chrome
+   kelimelerine bakmadan ÖNCE çalışan yeni bir kural eklendi - vitallerin
+   YARISINDAN FAZLASI aktifse LLM'e hiç gidilmeden doğrudan
+   `NORMAL_MONITORING` dönüyor.
+
+**Denenip GERİ ALINAN bir prompt değişikliği:** Sistem promptuna
+`chrome_words`'ün kalıcı buton isimleri olabileceğini açıklayan bir cümle
+eklenmesi denendi - gerçek modelle test edildiğinde bu cümlenin ÖNCEDEN DOĞRU
+bir senaryoyu (4/4 vital aktif) YANLIŞ biçimde `PAUSED`'a çevirdiği (net bir
+gerileme) kanıtlandı ve cümle geri alındı; yalnızca somut bir few-shot örneği
+(yoğun menü kelimeleri + aktif vitaller karışıklığını gösteren) kalıcı olarak
+tutuldu. Ders: küçük (0.5B) bir modelde soyut talimatların etkisi
+öngörülemez olabilir, somut örnekler daha güvenilir - her prompt değişikliği
+gerçek modelle ÖLÇÜLEREK doğrulanmalı, "mantıklı görünüyor" varsayımıyla değil.
 
 ### Bilinen sonraki adımlar (bu Faz B geçişinde yapılmadı)
 

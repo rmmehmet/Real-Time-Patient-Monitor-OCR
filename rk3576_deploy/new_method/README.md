@@ -319,6 +319,15 @@ bölümünde de var). Yapılan/yapılamayan doğrulamalar:
 
 ## Bilinen sınırlamalar / sonraki adımlar
 
+- **PC'nin `../../new_method/` kopyası 2026-08-03'te alarm modülü ve Faz C
+  ekran-durumu LLM'inde birden fazla kök neden düzeltmesi aldı (bkz. o
+  projenin kendi README'sinin "Alarm modülü sağlamlaştırma" / "Ekran-durumu
+  LLM sağlamlaştırma" bölümleri) - bu port'un `core/role_classifier/
+  pattern_filter.py`, `core/pipeline.py`, `core/screen_state_classifier.py`
+  kopyaları HENÜZ GÜNCELLENMEDİ (bu dosyalar "PC ile birebir aynı" olarak
+  belgelenmişti, artık DEĞİL). Board'da gerçek alarm/ekran-durumu testi
+  yapılacaksa önce bu üç dosya + `config/vocabulary.yaml`'daki yeni
+  `alarm_condition_words` bölümü PC'den buraya senkronize edilmeli.**
 - `benchmark/perf_benchmark.py`/`compare_baseline_vs_tracking.py` (PC'nin Faz
   B FPS ölçümü) bu porta henüz taşınmadı - `../perf_benchmark.py`'nin/
   `../benchmark_board.py`'nin bu projeye özel bir karşılığı yazılmalı.

@@ -18,8 +18,8 @@ The pipeline runs unmodified on two targets:
 | PC / development machine    | PaddleOCR  | GPU or CPU, used for iterating on the HSV thresholds and pipeline logic |
 | Rockchip RK3576 (headless SBC) | RKNN (NPU) | Deployed via `rk3576_deploy/`, converted from PaddleOCR through ONNX → RKNN |
 
-The PC/PaddleOCR side is fully self-contained under **`pc_pipeline/`** — run it as
-`python pc_pipeline/main.py`, not as an installed package (it relies on Python auto-adding its own
+The PC/PaddleOCR side is fully self-contained under **`hsv_color_pipeline/`** — run it as
+`python hsv_color_pipeline/main.py`, not as an installed package (it relies on Python auto-adding its own
 directory to `sys.path`, so its bare `from config import ...`-style imports resolve against its
 siblings). `rk3576_deploy/` is a separate, independent reimplementation of the same pipeline for the
 RK3576/RKNN target — see "RK3576 deployment" below.
@@ -38,9 +38,9 @@ video_source.VideoSource  -->  color_masks.build_all_masks / build_combined_mask
 ```
 
 1. **Capture** — a frame is pulled from a video file, camera index, or RTSP stream
-   (`pc_pipeline/video_source.py`).
+   (`hsv_color_pipeline/video_source.py`).
 2. **Color masking** — the frame is converted to HSV and an `inRange` mask is built per active
-   color channel (`pc_pipeline/color_masks.py`): **green, yellow, white, red**. Each channel
+   color channel (`hsv_color_pipeline/color_masks.py`): **green, yellow, white, red**. Each channel
    isolates one on-screen text color as a single-channel binary mask.
 3. **Mask combine** — instead of running detection once per channel, all active per-channel masks
    are OR-combined into one binary mask, then colorized against the original frame **once**. This
@@ -53,14 +53,14 @@ video_source.VideoSource  -->  color_masks.build_all_masks / build_combined_mask
    layout, most frames skip this step entirely (see below) — only the very first frame and periodic
    re-verification passes run it.
 5. **ROI Merge — cuts detection's ~60 boxes down to the ~10-16 worth recognizing**
-   (`pc_pipeline/roi_merge/`, see "Label/value matching" below for the full algorithm).
+   (`hsv_color_pipeline/roi_merge/`, see "Label/value matching" below for the full algorithm).
 6. **Recognition** — only the matched label+value boxes are cropped and run through PaddleOCR's
    `text_recognizer` (or, in steady-state tracking mode, just the value ROIs already known from the
    locked reference — no detection or ROI-merge step at all). `infer()`/the tracking fast-path both
    return the same `List[(bbox, text, confidence, channel)]` shape (so the video overlay is
    unaffected either way), plus store the clean `{label_text: value_text}` reading separately as
    `backend.last_vitals`. `det_db_unclip_ratio` (3.0, up from PaddleOCR's default 1.5 — see
-   `pc_pipeline/ocr_backend/paddle_backend.py`) pads every detected box with extra margin before
+   `hsv_color_pipeline/ocr_backend/paddle_backend.py`) pads every detected box with extra margin before
    that crop: the detector's own box regression is otherwise unstable frame-to-frame even on
    perfectly static text (confirmed on real footage — the same pixels, same HSV mask, yet the box's
    left edge drifts by several pixels between frames, some of which clip a thin glyph like "H"'s
@@ -78,7 +78,7 @@ The backend is fully pluggable behind the `OCRBackend` ABC — `pipeline.py`, `c
 
 ## OCR-based screen tracking (steady-state optimization)
 
-`pc_pipeline/screen_tracker.py` (design doc:
+`hsv_color_pipeline/screen_tracker.py` (design doc:
 `docs/superpowers/specs/2026-07-27-screen-change-detection-design.md`) is what actually lets the
 pipeline skip full detection on most frames. An earlier attempt at detecting screen changes via
 raw pixel/frame diffing was unreliable — waveforms, numeric values, and animations change
@@ -86,7 +86,7 @@ constantly even when the monitor's layout hasn't, so pixel diffing produced cons
 positives. This instead tracks layout **structurally**, via OCR itself: it compares the *set and
 position* of recognized labels against a reference, never raw pixels.
 
-`pc_pipeline/app.py`'s producer/consumer loop runs one of three modes per frame, decided by
+`hsv_color_pipeline/app.py`'s producer/consumer loop runs one of three modes per frame, decided by
 `screen_tracker.ScreenTrackerState`:
 
 1. **Cold (full pipeline)** — today's full detect → ROI merge → recognize, unchanged. Used before
@@ -123,7 +123,7 @@ issue is coming from the tracking layer or from ROI Merge itself.
 
 ## Color detection: how a pixel becomes "green" / "yellow" / "white" / "red"
 
-`pc_pipeline/color_masks.py` holds the HSV `inRange` bounds for all 4 channels, sampled directly
+`hsv_color_pipeline/color_masks.py` holds the HSV `inRange` bounds for all 4 channels, sampled directly
 off real monitor footage with `hsv-find.py` (click a pixel, it prints ready-to-use
 `lower_hsv`/`upper_hsv`):
 
@@ -152,7 +152,7 @@ the corresponding `*_LOW`/`*_HIGH` arrays.
 
 ## Label/value matching — how "HR" and "78" become `{"HR": "78"}`
 
-This is `pc_pipeline/roi_merge/` (`regions.py`, `clustering.py`, `classification.py`,
+This is `hsv_color_pipeline/roi_merge/` (`regions.py`, `clustering.py`, `classification.py`,
 `matching.py`, `core.py`, `text_cleanup.py`, re-exported as one public API via `__init__.py`), and
 it runs strictly between detection and recognition — it does not touch the HSV masks, the detector,
 or the recognizer. It exists purely to decide which of the detector's ~50-60 boxes are worth
@@ -221,7 +221,7 @@ only matched pairs -> cropped -> text_recognizer -> {label_text: value_text}    
 
 5. **`prepare_ocr_rois`** glues the four steps together per color group/cluster and returns
    `(label_index, value_index)` pairs. Only boxes appearing in a pair get cropped and recognized —
-   in `pc_pipeline/ocr_backend/paddle_backend.py`, which calls `text_detector`/`text_recognizer`
+   in `hsv_color_pipeline/ocr_backend/paddle_backend.py`, which calls `text_detector`/`text_recognizer`
    directly instead of PaddleOCR's single `ocr()` call, specifically so there's a place to intercept
    boxes between detection and recognition. A pair only makes it into the final `{label: value}`
    reading if *both* its label and its value clear PaddleOCR's own confidence threshold
@@ -276,7 +276,7 @@ recognition) and the tooling used to measure them.
 ## Project layout
 
 ```
-pc_pipeline/
+hsv_color_pipeline/
   config.py            OCRConfig dataclass — every runtime setting in one place, incl. screen
                         tracking's knobs (see above)
   main.py               Thin entry point: cli.parse_args() then app.run(config)
@@ -302,8 +302,8 @@ pc_pipeline/
   vlm_experiments/         Standalone VLM probe, NOT part of the runtime pipeline — see
                           "VLM experiment" below
 ocr_backend/              Root-level copy of the same OCRBackend interface — kept here as the
-                          shared interface for a future non-PC backend; pc_pipeline always imports
-                          its OWN pc_pipeline/ocr_backend/ copy, never this one
+                          shared interface for a future non-PC backend; hsv_color_pipeline always imports
+                          its OWN hsv_color_pipeline/ocr_backend/ copy, never this one
 rk3576_deploy/             RK3576 (RKNN/NPU) deployment: ONNX/RKNN engines, board inference script
                           (independent reimplementation — see "RK3576 deployment" below)
 docs/superpowers/specs/    Design docs for major features (screen tracking, pipeline parallelism, etc.)
@@ -315,7 +315,7 @@ media/                     Sample monitor footage for local testing
 
 ## Accuracy benchmarking
 
-`pc_pipeline/benchmark/` measures the pipeline against a **manually-verified, per-second ground
+`hsv_color_pipeline/benchmark/` measures the pipeline against a **manually-verified, per-second ground
 truth** — `ground_truth_manual.csv` was built by visually reading `media/MH Vitals.mp4` frame by
 frame (one frame per second, ~664 rows) via `make_review_sheets.py` (tiles frames into
 contact-sheet images, kept alongside the sheets themselves in `frames_review/` as an audit trail),
@@ -342,11 +342,11 @@ Two independent benchmarks, both scoped to the 7 vitals ground truth tracks (`NB
   over text instead of pixel distance.
 
 ```bash
-python pc_pipeline/benchmark/value_benchmark.py
-python pc_pipeline/benchmark/label_benchmark.py
-python pc_pipeline/benchmark/visualize_results.py   # re-renders the seaborn summary tables below
+python hsv_color_pipeline/benchmark/value_benchmark.py
+python hsv_color_pipeline/benchmark/label_benchmark.py
+python hsv_color_pipeline/benchmark/visualize_results.py   # re-renders the seaborn summary tables below
                                                      # from the report CSVs above - doesn't re-run OCR
-python pc_pipeline/benchmark/compare_baseline_vs_tracking.py  # baseline vs. tracking-enabled
+python hsv_color_pipeline/benchmark/compare_baseline_vs_tracking.py  # baseline vs. tracking-enabled
                                                                 # accuracy + FPS, side by side
 ```
 
@@ -403,10 +403,10 @@ backend's dependency to be present.
 
 ## Usage
 
-### Default run (PaddleOCR, GUI display, video from `pc_pipeline/config.py`)
+### Default run (PaddleOCR, GUI display, video from `hsv_color_pipeline/config.py`)
 
 ```bash
-python pc_pipeline/main.py
+python hsv_color_pipeline/main.py
 ```
 
 Each processed frame prints a `Vitals: {...}` line to the console — the clean, final
@@ -416,7 +416,7 @@ to the usual video overlay and profiler output.
 ### Headless run on RK3576 (RKNN backend, no GUI)
 
 ```bash
-python pc_pipeline/main.py --backend rknn --video 0 --no-display \
+python hsv_color_pipeline/main.py --backend rknn --video 0 --no-display \
     --det-model models/det.rknn --rec-model models/rec.rknn \
     --char-dict models/ppocr_keys_v1.txt --save output.mp4
 ```
@@ -608,7 +608,7 @@ It can be dropped into any other frame loop in this repo the same way.
 
 ## Performance benchmarking
 
-`pc_pipeline/benchmark/perf_benchmark.py` measures the PC pipeline's real-world throughput — the
+`hsv_color_pipeline/benchmark/perf_benchmark.py` measures the PC pipeline's real-world throughput — the
 same producer(Detection)/consumer(Recognition) thread architecture `main.py` runs (see "Performance
 profiling" above), not the single-threaded, 1-frame-per-second sampling `ocr_runner.py` uses for the
 accuracy benchmarks above (that would only measure raw OCR speed, not the pipeline-parallelism
@@ -625,10 +625,10 @@ a live console:
   overall, real, two-threads-combined throughput, via `FrameProfiler.get_frame_total_summary()`.
 
 ```bash
-python pc_pipeline/benchmark/perf_benchmark.py
-python pc_pipeline/benchmark/perf_benchmark.py --no-screen-tracking \
+python hsv_color_pipeline/benchmark/perf_benchmark.py
+python hsv_color_pipeline/benchmark/perf_benchmark.py --no-screen-tracking \
     --report benchmark/perf_report.csv --summary benchmark/perf_summary.csv
-python pc_pipeline/benchmark/perf_visualize.py   # renders perf_report.csv/perf_summary.csv as a
+python hsv_color_pipeline/benchmark/perf_visualize.py   # renders perf_report.csv/perf_summary.csv as a
                                                   # seaborn bar chart - doesn't re-run
 ```
 
@@ -668,9 +668,9 @@ RKNN-toolkit2 conversion, a simulator engine for testing off-board, and a `board
 conversion steps, model provenance, benchmark numbers, and board-specific usage — it has its own
 detailed changelog covering everything below. This path has its own self-contained copy of the HSV
 masking, ROI Merge (label/value matching, including the proximity-clustering step above), and
-per-stage profiling logic — importing nothing from `pc_pipeline/` or the root `ocr_backend/`, so the
+per-stage profiling logic — importing nothing from `hsv_color_pipeline/` or the root `ocr_backend/`, so the
 folder can be copied onto the board on its own. It also has its own screen-tracking counterpart
-(`screen_tracker.py`, `ocr_runner_board.py`) mirroring `pc_pipeline/screen_tracker.py`'s design —
+(`screen_tracker.py`, `ocr_runner_board.py`) mirroring `hsv_color_pipeline/screen_tracker.py`'s design —
 see `rk3576_deploy/README.md` for how far that port has progressed and its own tracking-vs-baseline
 benchmark tooling (`run_tracking_benchmark.sh`).
 
@@ -693,13 +693,13 @@ which external ONNX source it uses instead.
 
 ## VLM experiment (standalone, not part of the pipeline)
 
-`pc_pipeline/vlm_experiments/vlm_bbox_state_test.py` is a self-contained probe script exploring
+`hsv_color_pipeline/vlm_experiments/vlm_bbox_state_test.py` is a self-contained probe script exploring
 whether a small vision-language model could help locate on-screen labels — it is **not** imported
 by, or in any way wired into, `app.py`/`pipeline.py`/`screen_tracker.py`/`config.py`. It runs
 completely on its own:
 
 ```bash
-python pc_pipeline/vlm_experiments/vlm_bbox_state_test.py --video "media/MH Vitals.mp4" --interval 5
+python hsv_color_pipeline/vlm_experiments/vlm_bbox_state_test.py --video "media/MH Vitals.mp4" --interval 5
 ```
 
 It uses `microsoft/Florence-2-base` (via `transformers`) and runs its `<OCR_WITH_REGION>` task once
@@ -740,7 +740,7 @@ fully reverted; only this standalone probe remains.
 ## Notes
 
 - There is no test suite, linter, or CI configured for this repository. Verify changes by running
-  `pc_pipeline/main.py` against the sample video in `media/`.
+  `hsv_color_pipeline/main.py` against the sample video in `media/`.
 - Comments and docstrings are a mix of Turkish and English throughout the codebase — this is
   intentional; preserve the existing convention when editing a file rather than translating it.
 - `paddle_gpu/` is a committed (gitignored) virtualenv — its contents are not part of the project.
