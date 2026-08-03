@@ -54,6 +54,7 @@ import argparse
 import csv
 import os
 import queue
+import sys
 import threading
 import time
 import warnings
@@ -61,6 +62,10 @@ import warnings
 warnings.filterwarnings("ignore")
 
 import cv2
+
+_PIPELINE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, _PIPELINE_ROOT)  # infer_hsv_onnx_video.py lives here
+sys.path.insert(0, os.path.join(_PIPELINE_ROOT, "core"))  # engines.py/screen_tracker.py/profiler.py live here
 
 import screen_tracker
 from engines import build_engine

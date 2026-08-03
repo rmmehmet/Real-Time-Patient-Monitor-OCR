@@ -48,9 +48,15 @@ gerekcesi).
 import argparse
 import csv
 import os
+import sys
 import warnings
 
 warnings.filterwarnings("ignore")
+
+_PIPELINE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, _PIPELINE_ROOT)  # infer_hsv_onnx_video.py lives here
+sys.path.insert(0, os.path.join(_PIPELINE_ROOT, "core"))  # engines.py/etc. live here
+sys.path.insert(0, os.path.join(_PIPELINE_ROOT, "benchmark", "metrics"))  # compare_utils.py lives here
 
 from compare_utils import compare_frame, load_ground_truth, summarize
 from engines import build_engine

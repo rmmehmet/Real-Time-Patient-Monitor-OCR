@@ -34,14 +34,16 @@ label_raw_table_board.png, label_canonical_table_board.png
 """
 import argparse
 import os
+import sys
 
 import matplotlib.pyplot as plt
 import pandas as pd
 import seaborn as sns
 
-from compare_utils import VITAL_FIELDS, load_ground_truth
-
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "metrics"))
+
+from compare_utils import VITAL_FIELDS, load_ground_truth
 sns.set_theme(style="white", font_scale=1.0)
 
 

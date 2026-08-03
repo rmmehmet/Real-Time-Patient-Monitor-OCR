@@ -29,10 +29,15 @@ kullanir, OCR'i etiket icin YENIDEN calistirmaz - PC tarafinda da ayni
 karakteristik gozlemlendi (label dogrulugu tracking'te epey yukseliyor,
 cunku artik her karede yeniden tahmin edilmiyor).
 """
+import os
 import sys
 import time
 
 import cv2
+
+_PIPELINE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, _PIPELINE_ROOT)  # infer_hsv_onnx_video.py lives here
+sys.path.insert(0, os.path.join(_PIPELINE_ROOT, "core"))  # screen_tracker.py/profiler.py live here
 
 import screen_tracker
 from infer_hsv_onnx_video import (

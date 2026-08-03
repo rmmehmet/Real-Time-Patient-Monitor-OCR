@@ -109,13 +109,17 @@ tek bir threading.Lock() ile sarmalamak (paralellik faydasini feda edip
 pipeline yapisini korur) en basit geri-donus.
 """
 import argparse
+import os
 import queue
+import sys
 import threading
 import time
 from typing import NamedTuple
 
 import cv2
 import numpy as np
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "core"))
 
 from engines import build_engine
 from hsv_mask import build_combined_mask

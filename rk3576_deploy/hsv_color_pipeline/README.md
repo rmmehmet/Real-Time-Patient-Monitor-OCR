@@ -3,6 +3,24 @@
 Bu klasör, RK3576 kartına atıp orada deneyeceğin her şeyi içeriyor. WSL'de dönüştürülen
 modeller ve gerçek monitör videosuyla test edilmiş HSV+OCR script'i burada.
 
+**2026-08-03 klasör düzeni (PC tarafındaki `hsv_color_pipeline/` ile aynı mantık):** dosya
+sayısı fazlalaşınca, kod içerikleri/RKNN preprocessing mantığı DEĞİŞTİRİLMEDEN, sadece
+konumları düzenlendi:
+
+```
+hsv_color_pipeline/
+├── infer_hsv_onnx_video.py   # giris noktasi - hem CLI hem de benchmark/*.py'nin import ettigi paylasilan modul, bu yuzden UST seviyede kaldi
+├── models/                    # det_pp_en.rknn / rec_pp_en.rknn / en_dict.txt (degismedi)
+├── core/                      # engines.py, pp_ocr_pre_post.py, hsv_mask.py, roi_merge.py, profiler.py, screen_tracker.py
+├── tests/                     # test_screen_tracker.py
+└── benchmark/                 # benchmark_board.py, label_benchmark_board.py, perf_benchmark_board.py,
+    ├── metrics/                #   compare_utils.py, label_metrics.py, ground_truth.csv, "MH Vitals.mp4", vs.
+```
+
+Asagidaki tablodaki/komutlardaki dosya adlari bu yeni konumlara gore okunmali (`core/...`,
+`benchmark/...`) - dosyalarin KENDI ICERIGI (preprocessing sayilari, RKNN cagrilari,
+HSV/ROI Merge mantigi) bu tasimada HIC degismedi, sadece hangi klasorde durduklari.
+
 Ana projedeki (`../`) HSV renk maskeleme, ROI Merge (label/value eşleştirme) ve detaylı
 profiling mantığı bu klasöre de taşındı. **2026-07-22 güncellemesi:** `pp_ocr_pre_post.py`
 ve `engines.py` artık "hiç dokunulmayan" dosyalar değil - performans fazında ikisi de
@@ -291,19 +309,19 @@ geçmeden önce iki modu da ölç.
 
 ```bash
 # core=auto (varsayılan)
-python3 infer_hsv_onnx_video.py --engine board --video "MH Vitals.mp4" \
+python3 infer_hsv_onnx_video.py --engine board --video "benchmark/MH Vitals.mp4" \
     --det-model ./models/det_pp_en.rknn --rec-model ./models/rec_pp_en.rknn \
     --char-dict ./models/en_dict.txt --core auto --profile --no-display
 
 # core=all (2 NPU çekirdeği)
-python3 infer_hsv_onnx_video.py --engine board --video "MH Vitals.mp4" \
+python3 infer_hsv_onnx_video.py --engine board --video "benchmark/MH Vitals.mp4" \
     --det-model ./models/det_pp_en.rknn --rec-model ./models/rec_pp_en.rknn \
     --char-dict ./models/en_dict.txt --core all --profile --no-display
 
 # ikisinin de doğruluğunu ground_truth.csv'ye karşı kontrol et
-python3 benchmark_board.py --engine board --core auto \
+python3 benchmark/benchmark_board.py --engine board --core auto \
     --det-model ./models/det_pp_en.rknn --rec-model ./models/rec_pp_en.rknn \
-    --char-dict ./models/en_dict.txt --video "MH Vitals.mp4" --output board_final.csv
+    --char-dict ./models/en_dict.txt --video "benchmark/MH Vitals.mp4" --output board_final.csv
 ```
 
 Beklenti: `board_final.csv`'deki alan-bazlı doğruluk, WSL `rknn-sim`'deki
@@ -398,17 +416,17 @@ bağımsız çalışır, mimariye dokunmaz.
 
 ```bash
 # 1) mevcut durum (auto) - referans
-python3 infer_hsv_onnx_video.py --engine board --video "MH Vitals.mp4" \
+python3 infer_hsv_onnx_video.py --engine board --video "benchmark/MH Vitals.mp4" \
     --det-model ./models/det_pp_en.rknn --rec-model ./models/rec_pp_en.rknn \
     --char-dict ./models/en_dict.txt --core auto --profile --no-display
 
 # 2) 2-cekirdek (profiling'in zaten gosterdigi 2 gercek core) - EN OLASI KAZANC
-python3 infer_hsv_onnx_video.py --engine board --video "MH Vitals.mp4" \
+python3 infer_hsv_onnx_video.py --engine board --video "benchmark/MH Vitals.mp4" \
     --det-model ./models/det_pp_en.rknn --rec-model ./models/rec_pp_en.rknn \
     --char-dict ./models/en_dict.txt --core 0_1 --profile --no-display
 
 # 3) 3-cekirdek (SDK'da var ama fiziksel varligi belirsiz - hata verirse Core2 yok demektir)
-python3 infer_hsv_onnx_video.py --engine board --video "MH Vitals.mp4" \
+python3 infer_hsv_onnx_video.py --engine board --video "benchmark/MH Vitals.mp4" \
     --det-model ./models/det_pp_en.rknn --rec-model ./models/rec_pp_en.rknn \
     --char-dict ./models/en_dict.txt --core 0_1_2 --profile --no-display
 ```

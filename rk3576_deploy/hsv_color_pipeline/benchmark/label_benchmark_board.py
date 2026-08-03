@@ -22,9 +22,15 @@ Usage:
 """
 import argparse
 import os
+import sys
 import warnings
 
 warnings.filterwarnings("ignore")
+
+_PIPELINE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, _PIPELINE_ROOT)  # infer_hsv_onnx_video.py lives here
+sys.path.insert(0, os.path.join(_PIPELINE_ROOT, "core"))  # engines.py/etc. live here
+sys.path.insert(0, os.path.join(_PIPELINE_ROOT, "benchmark", "metrics"))  # compare_utils.py/label_metrics.py live here
 
 from compare_utils import load_ground_truth
 from engines import build_engine

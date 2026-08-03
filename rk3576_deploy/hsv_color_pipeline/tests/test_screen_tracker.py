@@ -1,10 +1,14 @@
 # -*- coding: utf-8 -*-
-"""../pc_pipeline/test_screen_tracker.py ile BIREBIR ayni - screen_tracker.py
-mantigi PC ve kart arasinda birebir kopyalandigi icin testleri de oyle. Run
-directly:
-    python rk3576_deploy/test_screen_tracker.py -v
+"""../../hsv_color_pipeline/tests/test_screen_tracker.py ile BIREBIR ayni -
+screen_tracker.py mantigi PC ve kart arasinda birebir kopyalandigi icin
+testleri de oyle. Run directly:
+    python rk3576_deploy/hsv_color_pipeline/tests/test_screen_tracker.py -v
 """
+import os
+import sys
 import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "core"))
 
 from screen_tracker import (
     LabelEntry,
