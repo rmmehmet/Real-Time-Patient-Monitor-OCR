@@ -38,7 +38,7 @@ sys.path.insert(0, os.path.join(_HERE, "core", "role_classifier"))
 
 import cv2
 
-from annotate import draw_status_line, draw_vitals_panel
+from annotate import draw_alarm_and_llm_panel, draw_status_line, draw_vitals_panel
 from ocr_engine import OCREngine
 from pipeline import VitalsPipeline, decide_frame_kind
 from profiler import FrameProfiler
@@ -92,6 +92,13 @@ def parse_args() -> argparse.Namespace:
         "--screen-state-rkllm-lib", default=None,
         help="Path to librkllmrt.so - only used with --screen-state-rkllm. Defaults to "
              "core/librkllmrt.so (see rkllm_engine.py's _default_lib_path).",
+    )
+    parser.add_argument(
+        "--persistent-loss-cycles", type=int, default=None,
+        help="Override config/settings.py's persistent_loss_cycles (default 3, ~15s at the default "
+             "verify_interval_sec=5.0) - how many CONSECUTIVE VERIFY-quorum failures before Faz C's "
+             "screen-state LLM fires. Lower it (e.g. 1) to test the LLM path without waiting for a "
+             "real 15s+ reference loss.",
     )
     return parser.parse_args()
 
@@ -164,6 +171,7 @@ def main() -> None:
         engine=engine,
         screen_tracking_enabled=not args.no_screen_tracking,
         llm_call=rkllm_engine,
+        persistent_loss_cycles=args.persistent_loss_cycles,
     )
     frame_count = 0
     prev_time = time.time()
@@ -212,13 +220,23 @@ def main() -> None:
                         paused = last_layout.paused if last_layout is not None else None
                     else:
                         mode_hint, paused = "no-tracking", None
+                    # Resolved alarm severity per vital (detect_alarm_severity's
+                    # actual ALARM_HIGH/LOW verdict, same source
+                    # draw_alarm_and_llm_panel's GUI "ALARMS: ..." line
+                    # reads) - printed here too so the alarm module's real
+                    # state is visible without the GUI window open.
+                    active_alarms = [
+                        f"{label} {info['status'].split('_', 1)[1]}"
+                        for label, info in sorted(result.vitals.items())
+                        if info.get("status") in ("ALARM_HIGH", "ALARM_LOW")
+                    ]
                     line = f"frame={frame_count} kind={kind} mode={mode_hint} paused={paused} vitals={readable}"
+                    line += f" active_alarms={active_alarms if active_alarms else 'none'}"
                     if result.alarm_banners:
-                        line += f" alarms={[(b.vital, b.banner_text) for b in result.alarm_banners]}"
+                        line += f" alarm_banners={[(b.vital, b.banner_text) for b in result.alarm_banners]}"
                     if result.screen_change is not None:
                         line += f" screen_change={result.screen_change}"
-                    if pipeline.screen_mode_hint is not None:
-                        line += f" screen_mode_hint={pipeline.screen_mode_hint}"
+                    line += f" screen_mode_hint={pipeline.screen_mode_hint if pipeline.screen_mode_hint is not None else '-'}"
                     if args.debug:
                         box_count = len(payload) if payload is not None else "-"
                         unknown_sample = [b.text for b in result.unknown[:10]]
@@ -238,6 +256,7 @@ def main() -> None:
                     output = frame.copy()
                     if result is not None:
                         draw_vitals_panel(output, result.vitals)
+                        draw_alarm_and_llm_panel(output, result.vitals, pipeline.screen_mode_hint)
                     draw_status_line(output, f"FPS: {fps:.1f}")
                     cv2.imshow(WINDOW_NAME, output)
                     key = cv2.waitKey(1) & 0xFF

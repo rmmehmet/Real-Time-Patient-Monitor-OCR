@@ -85,6 +85,46 @@ def test_call_sets_chat_template_and_returns_accumulated_text():
     result = engine("SYSTEM PROMPT", '{"chrome_words": []}')
 
     assert fake.chat_template_calls == [b"SYSTEM PROMPT"]
+    # The real query text must still be present in what's actually sent -
+    # see test_call_primes_the_prompt_with_few_shot_examples for the fact
+    # that it's now embedded inside a longer, few-shot-prefixed prompt
+    # rather than sent verbatim (2026-08-03 - see rkllm_engine.py's own
+    # "FEW-SHOT PRIMING" docstring section).
+    assert fake.run_calls[0].endswith(b'{"chrome_words": []}')
+    assert result == "MENU_OR_SETTINGS"
+
+
+def test_call_primes_the_prompt_with_few_shot_examples():
+    # UNVERIFIED on real hardware (see rkllm_engine.py's own docstring) -
+    # this only confirms the prompt actually sent to rkllm_run contains
+    # the few-shot examples ahead of the real query, not that this
+    # measurably helps the real model's classification accuracy.
+    fake = _FakeLib()
+    engine = RkllmScreenStateEngine(model_path="/models/qwen.rkllm", _library=fake)
+
+    engine("SYSTEM PROMPT", '{"chrome_words": ["Silence"]}')
+
+    sent_prompt = fake.run_calls[0].decode("utf-8")
+    assert "NORMAL_MONITORING" in sent_prompt  # a few-shot example's golden category
+    assert "SETTINGS_MENU" in sent_prompt
+    assert sent_prompt.endswith('{"chrome_words": ["Silence"]}')  # real query still last/intact
+
+
+def test_call_falls_back_to_plain_prompt_if_priming_raises(monkeypatch):
+    # Defensive fallback: an unrelated import/priming failure must not take
+    # down the (already rare, background-thread) screen-state call - the
+    # plain, un-primed user_prompt still gets sent.
+    import rkllm_engine
+
+    def _broken_priming(_user_prompt):
+        raise RuntimeError("simulated priming failure")
+
+    monkeypatch.setattr(rkllm_engine, "_build_primed_prompt", _broken_priming)
+    fake = _FakeLib()
+    engine = RkllmScreenStateEngine(model_path="/models/qwen.rkllm", _library=fake)
+
+    result = engine("SYSTEM PROMPT", '{"chrome_words": []}')
+
     assert fake.run_calls == [b'{"chrome_words": []}']
     assert result == "MENU_OR_SETTINGS"
 

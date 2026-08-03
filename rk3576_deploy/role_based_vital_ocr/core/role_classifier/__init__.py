@@ -269,7 +269,7 @@ def classify_frame(
     # screen_state_classifier.py, which is deliberately never asked this).
     # Does NOT touch value/unit - only overwrites status, on top of
     # whichever status was already resolved above (OK/NO_SIGNAL/etc).
-    alarm_severities = detect_alarm_severity(raw_boxes, label_boxes, vocabulary, cluster_distance)
+    alarm_severities = detect_alarm_severity(raw_boxes, label_boxes, vocabulary, cluster_distance, expected_vitals)
     for label, severity in alarm_severities.items():
         if label in vitals:
             vitals[label]["status"] = f"ALARM_{severity}"

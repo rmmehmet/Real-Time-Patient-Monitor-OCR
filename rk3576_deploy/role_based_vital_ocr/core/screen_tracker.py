@@ -290,6 +290,7 @@ class ScreenTrackerState:
         reference_lock_frames: int = None,
         verify_interval_sec: float = None,
         quorum_ratio: float = None,
+        persistent_loss_cycles: int = None,
     ):
         self.lock = threading.Lock()
         self.mode = "cold"  # "cold" | "tracking"
@@ -323,7 +324,7 @@ class ScreenTrackerState:
         # (re)locks (see set_tracking), so only a PERSISTENT run of losses
         # (not one that ends in a successful re-lock) ever reaches the
         # LLM-trigger threshold.
-        self.reference_loss_tracker = ReferenceLossTracker()
+        self.reference_loss_tracker = ReferenceLossTracker(persistent_loss_cycles)
 
     def _reset_pending(self) -> None:
         self.consecutive_stable_frames = 0

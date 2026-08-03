@@ -10,6 +10,7 @@ readings.
 import re
 from typing import Dict, List, Optional, Sequence, Set, Tuple
 
+from canonical_labels import normalize_label
 from geometry import box_center, distance, label_candidate_distance
 from roles import RawOCRBox
 from vocabulary_filter import is_bp_keyword
@@ -184,15 +185,24 @@ def build_bp_composites(
 
 _HIGH_SEVERITY_WORDS = {"high", "hi"}
 _LOW_SEVERITY_WORDS = {"low", "lo"}
+_DECORATIVE_CHARS_RE = re.compile(r"[^a-z0-9]")
 
 
-def _severity_from_word(word: str) -> Optional[str]:
-    lowered = word.strip().lower()
-    if lowered in _HIGH_SEVERITY_WORDS:
-        return "HIGH"
-    if lowered in _LOW_SEVERITY_WORDS:
-        return "LOW"
-    return None
+def _strip_decorative_chars(text: str) -> str:
+    """Drops anything that isn't a letter/digit - monitors render an alarm
+    banner's label with decorative marks glued on (e.g. "** Tperi High"),
+    same shape screen_events.py::detect_alarm_banner already tolerates via
+    normalize_label's fuzzy matching. Not monitor-specific: any punctuation/
+    symbol is treated as noise, not just "*"."""
+    return _DECORATIVE_CHARS_RE.sub("", text.strip().lower())
+
+
+def _is_decorative_token(token: str) -> bool:
+    """True for a whitespace-split token with no letters/digits at all
+    (e.g. "**", "--") - a real monitor alarm banner wraps BOTH sides
+    ("** Tperi High **"), not just the label side, so these have to be
+    dropped wherever they land, not just stripped from a label prefix."""
+    return not any(ch.isalnum() for ch in token)
 
 
 def strip_trailing_severity_word(text: str, vocabulary: dict) -> str:
@@ -211,11 +221,114 @@ def strip_trailing_severity_word(text: str, vocabulary: dict) -> str:
     return text
 
 
+def _same_banner_row(a: RawOCRBox, b: RawOCRBox) -> bool:
+    """True if two boxes sit on the same horizontal alarm-banner strip.
+    Deliberately NOT width/distance-based: a real banner row can span
+    almost the full screen width (a severity word and a label mention can
+    legitimately be 300+ px apart depending on text length/decoration,
+    and a wide screen can show two DIFFERENT alarms side by side in the
+    same strip) - `cluster_distance` is calibrated for tight label<->value
+    pairing and is the wrong test here.
+
+    A plain y-center-distance test (tried first, reverted) turned out too
+    loose: real footage has the banner strip sitting directly ABOVE the
+    vitals row's own HR label (banner y=12-61, HR label y=55-104 - only
+    9px apart), so a height-relative center tolerance happily called them
+    "same row" too, and HR's own x-position occasionally out-competed the
+    real banner mention on horizontal distance (regression, caught by
+    testing against the real screenshot, not a fixture). Real same-row
+    banner fragments instead have near-IDENTICAL y-extents (rendered in
+    the same banner bar), so this requires the two boxes' y-ranges to
+    overlap by at least half of the shorter box's own height - true for
+    two fragments of one banner row, false for a banner sitting merely
+    adjacent to the row below it."""
+    _, ay1, _, ay2 = a.bbox
+    _, by1, _, by2 = b.bbox
+    overlap = min(ay2, by2) - max(ay1, by1)
+    if overlap <= 0:
+        return False
+    shorter = min(ay2 - ay1, by2 - by1)
+    return shorter > 0 and (overlap / shorter) >= 0.5
+
+
+def _severity_from_word(word: str) -> Optional[str]:
+    lowered = word.strip().lower()
+    if lowered in _HIGH_SEVERITY_WORDS:
+        return "HIGH"
+    if lowered in _LOW_SEVERITY_WORDS:
+        return "LOW"
+    return None
+
+
+def _match_condition_alarm(joined_text: str, condition_words: Dict[str, Dict[str, List[str]]]) -> Optional[Tuple[str, str]]:
+    """Named-condition alarms (e.g. "EXTREME BRADY", "ASYSTOLE", "DESAT")
+    never contain the vital's own label OR a plain High/Low severity word -
+    the condition NAME itself implies both which vital and which direction.
+    config/vocabulary.yaml's alarm_condition_words maps
+    {canonical_vital: {"HIGH"|"LOW": [phrase, ...]}}; matched by exact
+    (decorative-stripped, case-insensitive) text so a brand's own condition
+    vocabulary is a config addition, never a code change - same principle
+    as vocabulary_filter's CHROME/HEADER lists."""
+    for vital, by_severity in condition_words.items():
+        for severity, phrases in by_severity.items():
+            for phrase in phrases:
+                if _strip_decorative_chars(phrase) == joined_text:
+                    return vital, severity.strip().upper()
+    return None
+
+
+_PAREN_VITAL_RE = re.compile(r"\(([^)]+)\)\s*$")
+
+
+def _condition_severity_only(phrase: str, condition_words: Dict[str, Dict[str, List[str]]]) -> Optional[str]:
+    """Same phrase table as _match_condition_alarm, but returns just the
+    severity - used when the vital is already known some OTHER way (the
+    explicit "(<Vital>)" suffix _match_condition_with_explicit_vital
+    parses), so a condition word doesn't need its own vital guessed too."""
+    stripped = _strip_decorative_chars(phrase)
+    for by_severity in condition_words.values():
+        for severity, phrases in by_severity.items():
+            for candidate in phrases:
+                if _strip_decorative_chars(candidate) == stripped:
+                    return severity.strip().upper()
+    return None
+
+
+def _match_condition_with_explicit_vital(
+    tokens: List[str],
+    condition_words: Dict[str, Dict[str, List[str]]],
+    expected_vitals: Optional[Dict[str, List[str]]],
+) -> Optional[Tuple[str, str]]:
+    """Some monitors name the vital directly in the condition banner
+    itself (e.g. "*** BRADY (Pulse)") instead of leaving it implicit
+    (plain "EXTREME BRADY" - see _match_condition_alarm). More reliable
+    than guessing: the vital comes straight from inside the parentheses
+    (canonical_labels.normalize_label, same fuzzy matching every other
+    label lookup in this module uses), the severity from the condition
+    word preceding it (vital-agnostic lookup - _condition_severity_only).
+    Returns None (never raises) if either half doesn't resolve, or if
+    expected_vitals wasn't given at all."""
+    if expected_vitals is None or not tokens:
+        return None
+    joined = " ".join(tokens)
+    match = _PAREN_VITAL_RE.search(joined)
+    if match is None:
+        return None
+    canonical = normalize_label(match.group(1), expected_vitals)
+    if canonical is None:
+        return None
+    severity = _condition_severity_only(joined[:match.start()], condition_words)
+    if severity is None:
+        return None
+    return canonical, severity
+
+
 def detect_alarm_severity(
     boxes: List[RawOCRBox],
     label_boxes: Dict[str, RawOCRBox],
     vocabulary: dict,
     cluster_distance: float,
+    expected_vitals: Optional[Dict[str, List[str]]] = None,
 ) -> Dict[str, str]:
     """Finds an alarm-severity word (config/vocabulary.yaml's
     alarm_severity_words - "High"/"Low"/"Hi"/"Lo") and attaches it to the
@@ -228,41 +341,117 @@ def detect_alarm_severity(
     Handles both real fixture patterns, same as build_bp_composites'
     ratio/keyword anchoring:
       - a single OCR box reading "<label> <severity>" combined (e.g.
-        "Tperi High") - the prefix before the severity word must match a
-        known label's own canonical name (case-insensitive).
+        "Tperi High", or an alarm banner wrapped in decorative marks on
+        BOTH sides, "** Tperi High **") - decorative-only tokens (no
+        letter/digit at all, wherever they land - leading, trailing, or
+        between words) are dropped before matching; the remaining prefix
+        must match a known label's own canonical name, case-insensitive and
+        ignoring any decorative characters still glued onto individual
+        tokens (e.g. "High**").
       - the label and severity word as two separate boxes - matched by
         geometry (label_candidate_distance, same asymmetric candidate-vs-
         label measure the rest of this module uses), not center-to-center.
+      - a named condition (config/vocabulary.yaml's alarm_condition_words,
+        e.g. "EXTREME BRADY" -> HR/LOW) - matched by exact text, no
+        geometry needed (the phrase itself already names the vital).
+      - a named condition that names its OWN vital explicitly, in
+        parentheses (e.g. "*** BRADY (Pulse)") - the vital comes straight
+        from inside the parentheses (normalize_label), the severity from
+        the condition word before it (vital-agnostic lookup) - even more
+        reliable than the previous bullet since nothing is guessed.
+      - a standalone severity word (e.g. "Low") whose OWN alarm-banner
+        strip also renders a duplicate/abbreviated mention of the vital's
+        name right next to it (e.g. "** etCO2" + "Low" as two side-by-side
+        boxes) - this is physically FAR from the real vitals-row copy of
+        that label (`label_boxes`), so it's matched against any nearby
+        box's own text (via `expected_vitals`/canonical_labels.normalize_label)
+        before falling back to the `label_boxes`-only geometry search below.
+        Skipped entirely if `expected_vitals` isn't given (keeps existing
+        callers/tests that only pass `label_boxes` working unchanged).
 
     No forced matching: a severity word not attached to any label within
     cluster_distance is silently ignored (same principle as pairing.py's
     capped distance - never guess when nothing is close enough)."""
     severity_words = {w.strip().lower() for w in vocabulary.get("alarm_severity_words", [])}
+    condition_words = vocabulary.get("alarm_condition_words", {})
     canonical_by_lower = {canonical.strip().lower(): canonical for canonical in label_boxes}
+    canonical_by_stripped = {_strip_decorative_chars(canonical): canonical for canonical in label_boxes}
 
     result: Dict[str, str] = {}
     for box in boxes:
         text = box.text.strip()
-        tokens = text.split()
-
-        # Combined string: "<label> <severity>" in one box.
-        if len(tokens) >= 2 and tokens[-1].strip().lower() in severity_words:
-            severity = _severity_from_word(tokens[-1])
-            prefix = " ".join(tokens[:-1]).strip().lower()
-            canonical = canonical_by_lower.get(prefix)
-            if canonical is not None and severity is not None:
-                result[canonical] = severity
+        tokens = [t for t in text.split() if not _is_decorative_token(t)]
+        if not tokens:
             continue
 
-        # Standalone severity word - attach to the nearest label by geometry.
-        if text.lower() in severity_words:
-            severity = _severity_from_word(text)
+        if condition_words:
+            explicit_hit = _match_condition_with_explicit_vital(tokens, condition_words, expected_vitals)
+            if explicit_hit is not None:
+                vital, severity = explicit_hit
+                result[vital] = severity
+                continue
+
+            joined = _strip_decorative_chars(" ".join(tokens))
+            condition_hit = _match_condition_alarm(joined, condition_words)
+            if condition_hit is not None:
+                vital, severity = condition_hit
+                result[vital] = severity
+                continue
+
+        last_stripped = _strip_decorative_chars(tokens[-1])
+        if last_stripped not in severity_words:
+            continue
+        severity = _severity_from_word(last_stripped)
+        if severity is None:
+            continue
+
+        if len(tokens) >= 2:
+            # Combined string: "<label> <severity>" (decorative noise
+            # already dropped from `tokens` above).
+            prefix = " ".join(tokens[:-1]).strip().lower()
+            canonical = canonical_by_lower.get(prefix)
+            if canonical is None:
+                canonical = canonical_by_stripped.get(_strip_decorative_chars(prefix))
+            if canonical is not None:
+                result[canonical] = severity
+        else:
+            row_label, row_d = None, float("inf")
+
+            if expected_vitals is not None:
+                # Same-banner-row text match FIRST (see _same_banner_row's
+                # docstring) - a severity word sitting next to its own
+                # duplicate/abbreviated label mention, both physically far
+                # from the real vitals-row label (cluster_distance would
+                # reject this pairing; row-alignment is the right test).
+                for other in boxes:
+                    if other is box or not _same_banner_row(box, other):
+                        continue
+                    other_tokens = [t for t in other.text.strip().split() if not _is_decorative_token(t)]
+                    if not other_tokens:
+                        continue
+                    canonical = normalize_label(" ".join(other_tokens), expected_vitals)
+                    if canonical is None:
+                        continue
+                    ax1, _, ax2, _ = box.bbox
+                    bx1, _, bx2, _ = other.bbox
+                    d = abs((ax1 + ax2) / 2.0 - (bx1 + bx2) / 2.0)
+                    if d < row_d:
+                        row_label, row_d = canonical, d
+
+            if row_label is not None:
+                result[row_label] = severity
+                continue
+
+            # Fallback: nearest already-classified VITAL_LABEL by geometry
+            # (original path - same-banner label+severity pairs sitting
+            # right next to the real label itself, or no expected_vitals
+            # given at all).
             best_label, best_d = None, float("inf")
             for canonical, label_box in label_boxes.items():
                 d = label_candidate_distance(box.bbox, label_box.bbox)
                 if d < best_d:
                     best_label, best_d = canonical, d
-            if best_label is not None and best_d <= cluster_distance and severity is not None:
+            if best_label is not None and best_d <= cluster_distance:
                 result[best_label] = severity
 
     return result

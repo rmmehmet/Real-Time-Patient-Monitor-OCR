@@ -24,15 +24,17 @@ Output (all in new_method/benchmark/):
     benchmark_summary.png           - all three stacked in one dashboard
 """
 import os
+import sys
 
 import matplotlib.pyplot as plt
 import pandas as pd
 import seaborn as sns
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "metrics"))
+
 from gt_loader import load_ground_truth
 from value_metrics import VITAL_FIELDS
-
-HERE = os.path.dirname(os.path.abspath(__file__))
 sns.set_theme(style="white", font_scale=1.0)
 
 

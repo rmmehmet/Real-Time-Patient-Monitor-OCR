@@ -30,6 +30,33 @@ the pure-Python struct-building/callback-accumulation logic, by injecting a
 fake ctypes-like object via the `_library` parameter (see tests/
 test_rkllm_engine.py) - same dependency-injection pattern this project
 already uses everywhere else (OCREngine, VlmBootstrapHint before it, etc.).
+
+FEW-SHOT PRIMING (2026-08-03, UNVERIFIED ON REAL HARDWARE): the PC-side
+transformers backend (llm_engine.py) found free-form generation alone
+unreliable on this same Qwen2.5-0.5B model (real observed output: "Tek
+Kelime: STOP", not one of the 5 valid categories) and fixed it with (1)
+few-shot priming - the model shown one worked example per category before
+the real query - and (2) PMI-style log-likelihood SCORING of each
+candidate category instead of free generation, so the output is always
+one of the 5 valid strings by construction. Only (1) is portable here:
+scoring requires teacher-forcing a candidate completion and reading back
+its per-token log-probability, which needs a TOKENIZER (to know which
+vocab id each candidate string's tokens are) - `rkllm_run`'s exposed
+surface (this header's transcribed subset) has no tokenizer binding, only
+plain-text prompt in / plain-text generation out, so there's no way to map
+a candidate string to the ids `RKLLMResult.logits` would score. `_build_
+primed_prompt` below instead embeds the SAME few-shot examples
+(screen_state_classifier.FEW_SHOT_EXAMPLES) as literal text ahead of the
+real query, all within the ONE prompt string this API's single-turn
+generate call accepts - the same idea as PC's fix, but weaker (PC's own
+testing found few-shot ALONE, without the scoring/calibration half, still
+picked the same category regardless of input on held-out cases). This
+narrows the gap without needing anything this API doesn't expose, but is
+NOT expected to fully close it, and - like every other real-hardware claim
+in this module - has not been run against a physical board; it can only be
+checked here for "does it build the expected prompt/call the fake library
+correctly" (tests/test_rkllm_engine.py), not "does it actually improve the
+model's classification accuracy" - that needs the genuine RK3576 device.
 """
 import ctypes
 import os
@@ -228,6 +255,31 @@ def _default_lib_path() -> str:
     return os.path.join(_HERE, "librkllmrt.so")
 
 
+def _build_primed_prompt(user_prompt: str) -> str:
+    """Embeds screen_state_classifier.FEW_SHOT_EXAMPLES as literal text
+    ahead of the real query, all within the ONE prompt string rkllm_run's
+    single-turn generate call accepts - see this module's own docstring
+    ("FEW-SHOT PRIMING") for why this is the portable half of PC's fix and
+    not the full thing (no scoring/calibration - this API has no tokenizer
+    binding to score a candidate completion against). Imported lazily
+    (function-local, not module-level) purely to avoid import-order
+    surprises for callers that only need the ctypes struct definitions
+    (e.g. tests/test_rkllm_engine.py) without config/ being on sys.path
+    yet - screen_state_classifier itself has no rkllm dependency, so
+    there's no real circular-import risk, just caution."""
+    from screen_state_classifier import FEW_SHOT_EXAMPLES, build_user_prompt
+
+    examples_text = "\n\n".join(
+        f"Örnek girdi: {build_user_prompt(summary)}\nDoğru kategori: {category}"
+        for summary, category in FEW_SHOT_EXAMPLES
+    )
+    return (
+        "Aşağıda örnek girdi/kategori çiftleri var - aynı formatta, gerçek "
+        f"bir girdi için doğru kategoriyi üreteceksin:\n\n{examples_text}\n\n"
+        f"Şimdi gerçek girdi:\n{user_prompt}"
+    )
+
+
 def _configure_signatures(lib) -> None:
     lib.rkllm_createDefaultParam.restype = RKLLMParam
     lib.rkllm_createDefaultParam.argtypes = []
@@ -304,20 +356,31 @@ class RkllmScreenStateEngine:
         """The `llm_call` interface classify_screen_state expects. Sets the
         chat template's system prompt on every call (cheap, and this
         module's own system prompt never changes across calls in practice)
-        then runs the user prompt synchronously, returning the accumulated
-        generated text."""
+        then runs the (few-shot-primed, see _build_primed_prompt) user
+        prompt synchronously, returning the accumulated generated text.
+
+        The priming step is wrapped defensively: if it ever raises for any
+        reason (e.g. screen_state_classifier's own import chain breaking),
+        this silently falls back to the plain, un-primed user_prompt rather
+        than letting an unrelated import problem take down the (already
+        rare, background-thread) screen-state call entirely."""
         ret = self._lib.rkllm_set_chat_template(
             self._handle, system_prompt.encode("utf-8"), b"", b"",
         )
         if ret != 0:
             raise RuntimeError(f"rkllm_set_chat_template failed (ret={ret})")
 
+        try:
+            primed_prompt = _build_primed_prompt(user_prompt)
+        except Exception:
+            primed_prompt = user_prompt
+
         self._pending_text_chunks = []
         rkllm_input = RKLLMInput()
         rkllm_input.role = b"user"
         rkllm_input.enable_thinking = False
         rkllm_input.input_type = RKLLM_INPUT_PROMPT
-        rkllm_input.prompt_input = user_prompt.encode("utf-8")
+        rkllm_input.prompt_input = primed_prompt.encode("utf-8")
 
         infer_param = RKLLMInferParam()
         infer_param.mode = RKLLM_INFER_GENERATE

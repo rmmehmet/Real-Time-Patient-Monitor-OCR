@@ -118,8 +118,8 @@ def test_handle_verify_frame_does_not_crash_when_reference_already_dropped():
     # (set_cold()) on the consumer thread before this ALREADY-queued
     # "verify" frame gets processed, handle_verify_frame used to call
     # extend_or_verify_reference(None, ...) and crash on
-    # `reference.value_quads_by_label` - found on a real 4700+ frame video
-    # run. Must degrade to cold-frame behavior instead of raising.
+    # `reference.value_quads_by_label`. Must degrade to cold-frame behavior
+    # instead of raising.
     engine = FakeEngine(_fixture1_boxes())
     pipeline = VitalsPipeline(engine=engine, screen_tracking_enabled=True, vocabulary=VOCAB, expected_vitals=VITALS)
     assert pipeline.tracker_state.reference is None  # never locked - simulates the stale-race state
@@ -205,6 +205,33 @@ def test_relock_with_different_layout_reports_screen_change():
     assert result.screen_change.gained_vitals == frozenset({"SpO2"})
 
 
+def test_tracking_frame_preserves_alarm_status_until_verify_clears_it():
+    # read_tracking_frame() itself always writes status=OK (see its own
+    # docstring) - VitalsPipeline's alarm cache is what's under test here,
+    # not screen_tracker.py.
+    alarm_boxes = [
+        RawOCRBox("HR High", 1.0, (865, 68, 950, 94)),
+        RawOCRBox("83", 1.0, (928, 102, 1061, 208)),
+    ]
+    engine = FakeEngine(alarm_boxes)
+    pipeline = VitalsPipeline(engine=engine, screen_tracking_enabled=True, vocabulary=VOCAB, expected_vitals=VITALS)
+    pipeline.tracker_state.reference_lock_frames = 1
+    locked_result = pipeline.process_frame(frame=FRAME)  # "full" - locks with HR ALARM_HIGH
+    assert locked_result.vitals["HR"]["status"] == "ALARM_HIGH"
+
+    tracking_result = pipeline.process_frame(frame=FRAME)  # "tracking" - alarm must survive
+    assert tracking_result.vitals["HR"]["status"] == "ALARM_HIGH"
+
+    # Force a verify with the alarm genuinely cleared - cache must drop it.
+    engine._boxes = _hr_boxes()  # plain "HR"/"83", no severity word
+    pipeline.tracker_state.last_check_time = time.time() - 999.0
+    verify_result = pipeline.process_frame(frame=FRAME)  # "verify"
+    assert verify_result.vitals["HR"]["status"] == "OK"
+
+    tracking_after_clear = pipeline.process_frame(frame=FRAME)  # "tracking" again
+    assert tracking_after_clear.vitals["HR"]["status"] == "OK"
+
+
 def test_alarm_banner_populated_on_full_frame():
     boxes = _fixture1_boxes() + [RawOCRBox("** Tperi", 0.90, (294, 33, 394, 65))]
     engine = FakeEngine(boxes)
@@ -221,6 +248,13 @@ def test_pipeline_triggers_screen_state_classification_after_persistent_loss():
     # handle_verify_frame's own branch again without first relocking -
     # remaining stuck COLD for another verify_interval_sec counts as
     # cycle 2 via the cold-mode check.
+    #
+    # A SEPARATE, one-shot "prime" trigger (handle_verify_frame's own
+    # comment) also fires unconditionally on the very first VERIFY cycle
+    # of any run, independent of the loss counter - a stable video would
+    # otherwise never exercise this path at all. Cycle 1 below is that
+    # same first VERIFY call, so it now ALSO primes (1 call already);
+    # cycle 2 then adds the genuine loss-triggered call (2nd call).
     calls = []
 
     def fake_llm(system_prompt, user_prompt):
@@ -238,7 +272,9 @@ def test_pipeline_triggers_screen_state_classification_after_persistent_loss():
     engine._boxes = []  # nothing readable from here on - a menu-like screen
     pipeline.tracker_state.last_check_time = time.time() - 999.0
     pipeline.process_frame(frame=FRAME)  # verify fails -> cycle 1, drops to COLD
-    assert pipeline.screen_state_thread is None  # below threshold (2) so far
+    assert pipeline.screen_state_thread is not None  # primed by the first-ever VERIFY
+    pipeline.screen_state_thread.join(timeout=5.0)
+    assert len(calls) == 1
 
     pipeline.tracker_state.last_check_time = time.time() - 999.0
     pipeline.process_frame(frame=FRAME)  # still COLD after another interval -> cycle 2
@@ -246,14 +282,37 @@ def test_pipeline_triggers_screen_state_classification_after_persistent_loss():
     assert pipeline.screen_state_thread is not None
     pipeline.screen_state_thread.join(timeout=5.0)
     assert pipeline.screen_mode_hint == "SETTINGS_MENU"
-    assert len(calls) == 1
+    assert len(calls) == 2  # prime (cycle 1) + genuine persistent-loss trigger (cycle 2)
 
 
-def test_pipeline_does_not_trigger_screen_state_classification_before_threshold():
+def test_pipeline_persistent_loss_cycles_constructor_arg_overrides_default():
+    # main.py's --persistent-loss-cycles wires through here - lets a caller
+    # lower the ~15s real-world threshold for testing without reaching into
+    # tracker_state after construction (existing tests above do that, but a
+    # CLI user can't).
     engine = FakeEngine(_hr_boxes())
     pipeline = VitalsPipeline(
         engine=engine, screen_tracking_enabled=True, vocabulary=VOCAB, expected_vitals=VITALS,
-        llm_call=lambda s, u: "SETTINGS_MENU",
+        persistent_loss_cycles=1,
+    )
+    assert pipeline.tracker_state.reference_loss_tracker.persistent_loss_cycles == 1
+
+
+def test_pipeline_does_not_trigger_screen_state_classification_before_threshold():
+    # The genuine persistent-loss mechanism must still respect its own
+    # threshold ON TOP OF the guaranteed one-shot prime (handle_verify_
+    # frame's first call always primes once - see the test above) - i.e.
+    # a second call, still below threshold, must not add a SECOND llm_call.
+    calls = []
+
+    def fake_llm(system_prompt, user_prompt):
+        calls.append(user_prompt)
+        return "SETTINGS_MENU"
+
+    engine = FakeEngine(_hr_boxes())
+    pipeline = VitalsPipeline(
+        engine=engine, screen_tracking_enabled=True, vocabulary=VOCAB, expected_vitals=VITALS,
+        llm_call=fake_llm,
     )
     pipeline.tracker_state.reference_lock_frames = 1
     pipeline.tracker_state.reference_loss_tracker.persistent_loss_cycles = 3
@@ -261,10 +320,17 @@ def test_pipeline_does_not_trigger_screen_state_classification_before_threshold(
 
     engine._boxes = []
     pipeline.tracker_state.last_check_time = time.time() - 999.0
-    pipeline.process_frame(frame=FRAME)  # only 1 of 3 failures - below threshold
+    pipeline.process_frame(frame=FRAME)  # first-ever VERIFY -> primes once (cycle 1 of 3)
 
-    assert pipeline.screen_state_thread is None
-    assert pipeline.screen_mode_hint is None
+    assert pipeline.screen_state_thread is not None
+    pipeline.screen_state_thread.join(timeout=5.0)
+    assert len(calls) == 1
+    assert pipeline.screen_mode_hint == "SETTINGS_MENU"
+
+    pipeline.tracker_state.last_check_time = time.time() - 999.0
+    pipeline.process_frame(frame=FRAME)  # cycle 2 of 3 - still below the loss threshold
+
+    assert len(calls) == 1  # no additional call: already primed, and loss threshold not reached
 
 
 def test_pipeline_does_not_trigger_screen_state_classification_without_llm_call():

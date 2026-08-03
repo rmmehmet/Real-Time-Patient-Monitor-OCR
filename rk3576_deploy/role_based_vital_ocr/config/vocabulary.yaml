@@ -65,3 +65,46 @@ alarm_severity_words:
   - Lo
   - HIGH
   - LOW
+
+# Named-condition alarms - some monitors alarm with a clinical condition
+# NAME instead of "<vital> <High/Low>" (e.g. "*** EXTREME BRADY" has no
+# "HR" token and no plain High/Low word at all - the condition name
+# itself already implies both the vital and the direction).
+# pattern_filter.py's detect_alarm_severity matches these by exact
+# (decorative-stripped, case-insensitive) text - no geometry needed.
+# Marka-nötr, genişletilebilir: yeni bir monitörde farklı bir isimlendirme
+# görülürse buraya EKLENİR, mevcut kod değişmez.
+alarm_condition_words:
+  HR:
+    LOW:
+      - Brady
+      - Extreme Brady
+      - Bradycardia
+      - Asystole
+    HIGH:
+      - Tachy
+      - Extreme Tachy
+      - Tachycardia
+      - V Tach
+      - VTach
+  SpO2:
+    LOW:
+      - Desat
+      - Extreme Desat
+      - Hypoxia
+  awRR:
+    LOW:
+      - Apnea
+      - Extreme Apnea
+    HIGH:
+      - Tachypnea
+  NBP:
+    HIGH:
+      - Hypertension
+    LOW:
+      - Hypotension
+  Tperi:
+    HIGH:
+      - Hyperthermia
+    LOW:
+      - Hypothermia

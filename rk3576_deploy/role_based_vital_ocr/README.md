@@ -319,15 +319,44 @@ bölümünde de var). Yapılan/yapılamayan doğrulamalar:
 
 ## Bilinen sınırlamalar / sonraki adımlar
 
-- **PC'nin `../../new_method/` kopyası 2026-08-03'te alarm modülü ve Faz C
-  ekran-durumu LLM'inde birden fazla kök neden düzeltmesi aldı (bkz. o
-  projenin kendi README'sinin "Alarm modülü sağlamlaştırma" / "Ekran-durumu
-  LLM sağlamlaştırma" bölümleri) - bu port'un `core/role_classifier/
-  pattern_filter.py`, `core/pipeline.py`, `core/screen_state_classifier.py`
-  kopyaları HENÜZ GÜNCELLENMEDİ (bu dosyalar "PC ile birebir aynı" olarak
-  belgelenmişti, artık DEĞİL). Board'da gerçek alarm/ekran-durumu testi
-  yapılacaksa önce bu üç dosya + `config/vocabulary.yaml`'daki yeni
-  `alarm_condition_words` bölümü PC'den buraya senkronize edilmeli.**
+- **2026-08-03 senkronizasyonu tamamlandı** - PC'nin `../../role_based_vital_ocr/`
+  kopyasının o gün aldığı alarm modülü + Faz C ekran-durumu düzeltmeleri
+  buraya taşındı: `core/role_classifier/pattern_filter.py` (named-condition
+  alarmları, banner-satırı eşleştirmesi, parantez içi vital deseni),
+  `core/role_classifier/__init__.py`, `config/vocabulary.yaml`
+  (`alarm_condition_words`), `core/pipeline.py` (alarm cache + garantili ilk
+  VERIFY tetiklemesi), `core/screen_tracker.py` (`persistent_loss_cycles`
+  parametresi), `core/screen_state_classifier.py` (`FEW_SHOT_EXAMPLES` +
+  çoğunluk-vital `cheap_prefilter` kuralı), `core/annotate.py`
+  (`draw_alarm_and_llm_panel`), `main.py` (`--persistent-loss-cycles`,
+  konsolda çözülmüş alarm durumu + ekran-modu her zaman gösterimi, GUI'de
+  alarm paneli) - bu dosyaların hiçbiri RKNN ön-işleme/çıkarım koduna
+  dokunmuyor (`core/engines.py`/`core/pp_ocr_pre_post.py`/`core/ocr_engine.py`/
+  `models/` bilinçli olarak DEĞİŞTİRİLMEDİ). 178/178 pure-logic test geçiyor
+  (bu makinede RKNN/RKLLM kurulu olmadan çalıştırılabilenler).
+  **Board'da gerçek video/ekran testi henüz yapılmadı** - `test_rkllm_engine.py`
+  hâlâ sahte (injected) bir ctypes kütüphanesiyle çalışıyor, gerçek donanımda
+  doğrulama bekliyor.
+- **`core/rkllm_engine.py`'ye eklenen few-shot priming - DOĞRULANAMADI:** PC
+  tarafı (`llm_engine.py`), serbest metin üretiminin bu modelde güvenilmez
+  olduğunu bulup few-shot örnekler + PMI-tipi log-olabilirlik SKORLAMASIYLA
+  çözdü (bkz. PC'nin kendi README'si). Skorlama kısmı BU API'ye taşınamadı -
+  `rkllm_run`'ın tek-tur (system, user) -> üretim arayüzünde bir adayın
+  olabilirliğini ölçmek için TOKENIZER erişimi gerekir (hangi token id'nin
+  hangi karaktere karşılık geldiğini bilmek), ve bu ctypes binding'i (header'ın
+  transkribe edilen alt kümesi) hiç tokenizer sunmuyor. Bunun yerine
+  `_build_primed_prompt`, aynı few-shot örneklerini TEK bir prompt metni
+  içine gömüyor (PC'nin çok-turlu mesaj listesiyle aynı fikir, daha zayıf bir
+  mekanizma) - `tests/test_rkllm_engine.py` bunun DOĞRU PROMPT'U oluşturduğunu
+  doğruluyor, ama PC'nin kendi bulgusuna göre (kalibrasyon olmadan sadece
+  few-shot, tutulan 4 senaryodan sadece 1'ini doğru sınıflandırdı) bu tek
+  başına yeterli OLMAYABİLİR - gerçek donanımda ölçülmeden bilinemez.
+  Öneri: gelecekte gerçek bir skorlama mekanizması için ya Rockchip'in
+  token-seviyesi bir API sunması, ya da HF tokenizer'ının `models/` altına
+  ayrıca kopyalanıp SADECE aday metinleri token id'lerine çevirmek için
+  (yerelde, RKLLM çağrısı dışında) kullanılması gerekir - yine de
+  `RKLLMResultLogits`'in generate-dışı bir modda gerçekten dolduğunu
+  doğrulamadan bu da tam bir çözüm değildir.
 - `benchmark/perf_benchmark.py`/`compare_baseline_vs_tracking.py` (PC'nin Faz
   B FPS ölçümü) bu porta henüz taşınmadı - `../perf_benchmark.py`'nin/
   `../benchmark_board.py`'nin bu projeye özel bir karşılığı yazılmalı.

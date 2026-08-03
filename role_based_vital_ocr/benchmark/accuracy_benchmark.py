@@ -33,9 +33,12 @@ Usage:
 """
 import argparse
 import os
+import sys
 import warnings
 
 warnings.filterwarnings("ignore")
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "metrics"))
 
 from gt_loader import load_ground_truth
 # ocr_runner must be imported before label_metrics/value_metrics: it's the
