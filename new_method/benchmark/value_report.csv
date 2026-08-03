@@ -1,7 +1,4 @@
 time_s,vital_name,ground_truth,predicted,status
-0,Tperi,,79,False Positive
-1,Tperi,,79,False Positive
-2,Tperi,,79,False Positive
 3,SpO2,100,,Missed
 4,SpO2,100,100,Correct
 4,Tperi,,98.6,False Positive
