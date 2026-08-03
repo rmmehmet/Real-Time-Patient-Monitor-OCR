@@ -35,16 +35,35 @@ def _normal_frame_result():
     )
 
 
+def _inconclusive_frame_result():
+    # Genuinely inconclusive under BOTH rules cheap_prefilter checks: no
+    # vital majority-monitored (empty vitals) and chrome not dominated by
+    # either settings- or trend-words - must fall through to the LLM.
+    return FrameResult(
+        chrome=["Silence"],
+        header=["Adult", "04:43PM"],
+        vitals={},
+        unknown=[],
+    )
+
+
 def _alarm_flagged_but_normal_frame_result():
-    # A vital is alarm-flagged (Section 1, deterministic) but the screen
-    # itself is still a completely ordinary monitoring view - the LLM
-    # should still see this as NORMAL_MONITORING (or at least not be misled
-    # into thinking no vital is being read), since ALARM_HIGH/LOW is masked
-    # out of the summary before it ever reaches the LLM.
+    # A vital is alarm-flagged (Section 1, deterministic) but only a
+    # MINORITY of vitals are actively read (1 of 3) - stays below cheap_
+    # prefilter's majority-monitored threshold, so this still reaches the
+    # LLM (unlike a majority-monitored screen, which now short-circuits to
+    # NORMAL_MONITORING directly - see cheap_prefilter's own docstring).
+    # The LLM should still see this as NORMAL_MONITORING (or at least not
+    # be misled into thinking no vital is being read), since ALARM_HIGH/LOW
+    # is masked out of the summary before it ever reaches the LLM.
     return FrameResult(
         chrome=["Silence"],
         header=["Adult"],
-        vitals={"Tperi": {"value": "39.5", "unit": None, "status": "ALARM_HIGH"}},
+        vitals={
+            "Tperi": {"value": "39.5", "unit": None, "status": "ALARM_HIGH"},
+            "HR": {"value": None, "unit": None, "status": "NO_VALUE"},
+            "SpO2": {"value": None, "unit": None, "status": "NO_VALUE"},
+        },
         unknown=[],
     )
 
@@ -70,23 +89,33 @@ def test_cheap_prefilter_returns_trend_graph_view():
     assert cheap_prefilter(_trend_graph_frame_result()) == "TREND_GRAPH_VIEW"
 
 
-def test_cheap_prefilter_returns_none_when_a_vital_is_ok():
+def test_cheap_prefilter_returns_normal_monitoring_when_majority_of_vitals_ok():
+    # Real bug (Anesthesia Scenario video): this monitor's chrome ALWAYS
+    # lists every nav button ("Setup", "Trends", "Alarms", ...) regardless
+    # of which menu is actually open, so chrome-word dominance is not a
+    # reliable SETTINGS_MENU signal - but a majority of vitals actively
+    # reading IS unambiguously normal monitoring, and must win over
+    # settings-heavy chrome.
     result = _settings_menu_frame_result()
     result.vitals["HR"]["status"] = "OK"
-    assert cheap_prefilter(result) is None
+    assert cheap_prefilter(result) == "NORMAL_MONITORING"
 
 
 def test_cheap_prefilter_treats_alarm_status_as_effectively_ok():
     # An ALARM_HIGH/LOW vital is still an ACTIVELY-read vital (see
-    # build_summary's own masking) - the cheap prefilter must not treat its
-    # presence as "no vitals being monitored" and misfire SETTINGS_MENU.
+    # build_summary's own masking) - counts toward the majority-monitored
+    # check the same as OK.
     result = _settings_menu_frame_result()
     result.vitals["HR"]["status"] = "ALARM_HIGH"
-    assert cheap_prefilter(result) is None
+    assert cheap_prefilter(result) == "NORMAL_MONITORING"
 
 
-def test_cheap_prefilter_returns_none_when_chrome_not_dominated():
-    assert cheap_prefilter(_normal_frame_result()) is None
+def test_cheap_prefilter_returns_normal_monitoring_when_vitals_majority_ok_and_chrome_ordinary():
+    assert cheap_prefilter(_normal_frame_result()) == "NORMAL_MONITORING"
+
+
+def test_cheap_prefilter_returns_none_when_inconclusive():
+    assert cheap_prefilter(_inconclusive_frame_result()) is None
 
 
 def test_cheap_prefilter_returns_none_when_chrome_empty():
@@ -113,7 +142,7 @@ def test_build_summary_masks_alarm_severity_status():
     # Section 2.2: the LLM is never told about alarm severity - only
     # whether the screen looks like a normal monitoring view.
     summary = build_summary(_alarm_flagged_but_normal_frame_result(), persistent_loss_cycles=3)
-    assert summary["vitals_status"] == {"Tperi": "OK"}
+    assert summary["vitals_status"] == {"Tperi": "OK", "HR": "NO_VALUE", "SpO2": "NO_VALUE"}
 
 
 def test_build_user_prompt_is_valid_json_of_the_summary():
@@ -168,7 +197,7 @@ def test_classify_screen_state_calls_llm_when_prefilter_is_inconclusive():
         calls.append((system_prompt, user_prompt))
         return "PAUSED"
 
-    result = classify_screen_state(_normal_frame_result(), persistent_loss_cycles=3, llm_call=fake_llm)
+    result = classify_screen_state(_inconclusive_frame_result(), persistent_loss_cycles=3, llm_call=fake_llm)
     assert result == "PAUSED"
     assert len(calls) == 1
     assert calls[0][0] == SYSTEM_PROMPT
@@ -187,7 +216,7 @@ def test_classify_screen_state_llm_prompt_never_contains_alarm_severity():
 
 def test_classify_screen_state_falls_back_to_unknown_on_malformed_llm_output():
     result = classify_screen_state(
-        _normal_frame_result(), persistent_loss_cycles=3, llm_call=lambda s, u: "garbage output"
+        _inconclusive_frame_result(), persistent_loss_cycles=3, llm_call=lambda s, u: "garbage output"
     )
     assert result == "UNKNOWN"
 
@@ -196,5 +225,5 @@ def test_classify_screen_state_never_raises_when_llm_call_itself_raises():
     def broken_llm(system_prompt, user_prompt):
         raise RuntimeError("board unreachable")
 
-    result = classify_screen_state(_normal_frame_result(), persistent_loss_cycles=3, llm_call=broken_llm)
+    result = classify_screen_state(_inconclusive_frame_result(), persistent_loss_cycles=3, llm_call=broken_llm)
     assert result == "UNKNOWN"

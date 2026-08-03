@@ -101,12 +101,73 @@ def build_user_prompt(summary: dict) -> str:
     return json.dumps(summary, ensure_ascii=False)
 
 
+# Few-shot examples for llm_engine.py's PC-side scoring backend (see that
+# module's own comment for why plain zero-shot generation/scoring wasn't
+# enough - a 0.5B model needs these to anchor which JSON shape maps to
+# which category; without them it picked the same category regardless of
+# input). One canonical example per category (UNKNOWN deliberately has
+# none - it's the "none of the above" fallback, not a pattern to anchor).
+# Kept here (not in llm_engine.py) because this is prompt/task design, not
+# scoring mechanics - the board-side RKLLM backend will need the same
+# examples whenever it adopts this technique too.
+FEW_SHOT_EXAMPLES = (
+    (
+        {
+            "chrome_words": ["Silence", "Pause", "Main"], "header_words": [],
+            "vitals_status": {"HR": "OK", "SpO2": "OK"}, "unknown_words": [], "persistent_loss_cycles": 3,
+        },
+        "NORMAL_MONITORING",
+    ),
+    (
+        {
+            "chrome_words": ["Setup", "Alarms", "Menu"], "header_words": [], "vitals_status": {},
+            "unknown_words": ["Alarm Limits", "Volume"], "persistent_loss_cycles": 3,
+        },
+        "SETTINGS_MENU",
+    ),
+    (
+        {
+            "chrome_words": ["Trends", "Graph"], "header_words": [], "vitals_status": {},
+            "unknown_words": ["24 Hour Trend"], "persistent_loss_cycles": 3,
+        },
+        "TREND_GRAPH_VIEW",
+    ),
+    (
+        {
+            "chrome_words": ["Pause", "Freeze"], "header_words": [],
+            "vitals_status": {"HR": "NO_VALUE"}, "unknown_words": [], "persistent_loss_cycles": 3,
+        },
+        "PAUSED",
+    ),
+)
+
+
 def cheap_prefilter(frame_result: FrameResult) -> Optional[str]:
-    """Returns "SETTINGS_MENU"/"TREND_GRAPH_VIEW" if chrome is clearly
-    dominated by one of those word groups and no vital is currently being
-    actively read (see _EFFECTIVELY_OK_STATUSES); None otherwise (caller
-    must fall through to the LLM). Mixed/ambiguous chrome (both settings-
-    and trend-words present) is NOT confidently either - falls through."""
+    """Returns "NORMAL_MONITORING" if a clear MAJORITY of tracked vitals
+    are actively being read, "SETTINGS_MENU"/"TREND_GRAPH_VIEW" if chrome
+    is clearly dominated by one of those word groups and no vital is
+    currently being actively read (see _EFFECTIVELY_OK_STATUSES); None
+    otherwise (caller must fall through to the LLM). Mixed/ambiguous
+    chrome (both settings- and trend-words present) is NOT confidently
+    either - falls through.
+
+    The majority-vitals check runs FIRST and deliberately ignores chrome
+    entirely - found via a real misclassification (Anesthesia Scenario
+    video, 5/8 vitals actively OK, LLM still said SETTINGS_MENU): that
+    monitor's chrome always lists ALL its nav buttons at once ("Setup",
+    "Trends", "Alarms", ... as permanent button-bar labels, not "you are
+    currently inside this menu"), so chrome-word dominance is not a
+    reliable signal for THIS monitor brand at all - but "most vitals are
+    actively updating" unambiguously IS normal monitoring, deterministic,
+    same reasoning pattern already used for alarm severity (no LLM
+    guessing needed for something OCR already answers directly)."""
+    if frame_result.vitals:
+        monitored_count = sum(
+            1 for v in frame_result.vitals.values() if v.get("status") in _EFFECTIVELY_OK_STATUSES
+        )
+        if monitored_count >= len(frame_result.vitals) / 2:
+            return "NORMAL_MONITORING"
+
     if not frame_result.chrome:
         return None
     any_vital_monitored = any(
