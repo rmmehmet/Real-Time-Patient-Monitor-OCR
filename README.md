@@ -1,32 +1,72 @@
 # Real-Time OCR for Patient Monitor Vitals
 
-A real-time OCR pipeline that reads vitals (HR, SpO2, etCO2, temperature, etc.) directly off a
-patient monitor's screen from a live video feed. Text is isolated using HSV color-channel masking
-(green / yellow / white / red) before being handed to a text detection + recognition engine, so the
-OCR model only ever "sees" colored digits and labels — not ECG/Pleth/CO2 waveforms, grid lines, or
-other on-screen chrome. A second stage then pairs each parameter's label with its value (e.g. "HR"
-with its "78") so only the handful of boxes that are genuinely a label+value pair ever reach the
-recognition model, and returns a clean `{label: value}` reading. On top of that, once a frame's
-layout is read cleanly once, an OCR-based tracking layer (see below) skips full detection on most
-subsequent frames entirely — a patient monitor's layout is static for long stretches, so re-running
-full detection every single frame is wasted work.
+A real-time OCR pipeline that reads vitals (HR, SpO2, etCO2, temperature, NBP, etc.) directly off a
+patient monitor's screen from a live video feed, on both a PC (dev) and a headless Rockchip RK3576
+NPU board (deployment target).
 
-The pipeline runs unmodified on two targets:
+This repository actually contains **two independent implementations** of that goal, built in that
+order, kept side by side:
 
-| Target                     | Backend    | Notes                                              |
-|-----------------------------|------------|-----------------------------------------------------|
-| PC / development machine    | PaddleOCR  | GPU or CPU, used for iterating on the HSV thresholds and pipeline logic |
-| Rockchip RK3576 (headless SBC) | RKNN (NPU) | Deployed via `rk3576_deploy/`, converted from PaddleOCR through ONNX → RKNN |
+1. **`hsv_color_pipeline/`** — the original approach: HSV color-channel masking isolates on-screen
+   text by its color (green/yellow/white/red) before handing it to PaddleOCR/RKNN detection +
+   recognition. Fast, mature, thoroughly tuned against this project's own monitor footage — but its
+   HSV thresholds and label/value matching heuristics are calibrated to *this specific monitor's*
+   colors and layout.
+2. **`role_based_vital_ocr/`** — a newer, monitor-independent approach: no HSV masking, no
+   pixel-coordinate assumptions at all. Every recognized text box is classified into a *role*
+   (chrome/header/vital-label/vital-value/alarm-limit/NBP) using a vocabulary file + regex +
+   relative geometry, so switching to a different monitor brand only means editing two YAML config
+   files — no code or pixel-coordinate changes. It also adds two features the HSV pipeline doesn't
+   have at all: deterministic alarm-severity detection (reads "** Tperi High **"-style banners) and
+   an optional small-LLM (Qwen2.5-0.5B-Instruct via RKLLM) screen-state classifier (is the screen in
+   normal monitoring, a settings menu, paused, or a trend graph view).
 
-The PC/PaddleOCR side is fully self-contained under **`hsv_color_pipeline/`** — run it as
-`python hsv_color_pipeline/main.py`, not as an installed package (it relies on Python auto-adding its own
-directory to `sys.path`, so its bare `from config import ...`-style imports resolve against its
-siblings). `rk3576_deploy/` is a separate, independent reimplementation of the same pipeline for the
-RK3576/RKNN target — see "RK3576 deployment" below.
+Both run unmodified on two targets:
+
+| Target                          | Backend    | Folder(s)                                              |
+|----------------------------------|------------|----------------------------------------------------------|
+| PC / development machine         | PaddleOCR  | `hsv_color_pipeline/`, `role_based_vital_ocr/`            |
+| Rockchip RK3576 (headless SBC)   | RKNN (NPU) | `rk3576_deploy/hsv_color_pipeline/`, `rk3576_deploy/role_based_vital_ocr/` |
+
+Each PC-side folder is fully self-contained and run as a script, not an installed package (e.g.
+`python hsv_color_pipeline/main.py`, `python role_based_vital_ocr/main.py`) — both rely on Python
+auto-adding their own directory to `sys.path`, so their bare `from config import ...`-style imports
+resolve against their own siblings. `rk3576_deploy/` holds independent, self-contained
+reimplementations of both for the RK3576/RKNN target — see "RK3576 deployment" below.
 
 ---
 
-## How it works
+## Which one should I run?
+
+|                                   | `hsv_color_pipeline/` (HSV masking)              | `role_based_vital_ocr/` (role-based)                     |
+|-----------------------------------|---------------------------------------------------|-------------------------------------------------------------|
+| **Core idea**                     | Isolate text by on-screen color before OCR         | Classify every recognized box's *role* via vocabulary + geometry, no color/pixel assumptions |
+| **Portable to a new monitor brand?** | No — HSV bounds + label/value heuristics are tuned to this monitor's exact colors/layout | Yes by design — edit `config/vocabulary.yaml` + `config/expected_vitals.yaml`, no code changes |
+| **Alarm severity detection**       | Not implemented                                    | Yes — deterministic, reads alarm banner text directly (`core/role_classifier/pattern_filter.py`) |
+| **Screen-state classification**    | Not implemented                                    | Yes — small-LLM (Qwen2.5-0.5B-Instruct via RKLLM) fallback classifier for menu/paused/trend-view detection |
+| **Screen tracking (skip full detection on static frames)** | Yes (`screen_tracker.py`) | Yes (`core/screen_tracker.py`) — same idea, independently implemented |
+| **Maturity / tuning depth**        | Most mature — heavily tuned over many iterations (`det_db_unclip_ratio`, cluster distances, exclusion regions, etc.) | Newer — Faz A/B/C phased development, some known weak spots left open (NBP ~51-52%) |
+| **Value accuracy (this sample video, full-detect baseline)** | 83.1% overall | 91.7% overall |
+| **Label accuracy (canonical, full-detect baseline)** | 91.4% | 93.2% |
+| **FPS, tracking enabled (PC)**     | 23.7 FPS                                           | ~28-33 FPS                                                  |
+| **RK3576 board port**              | `rk3576_deploy/hsv_color_pipeline/`                | `rk3576_deploy/role_based_vital_ocr/`                       |
+
+Both numbers come from the same ground-truth CSV and the same sample video
+(`media/MH Vitals.mp4`), so they're directly comparable — see each method's own "Accuracy
+benchmarking" section below for the full per-field breakdown, and "Comparing the two methods" near
+the end of this document for a side-by-side summary.
+
+**Rule of thumb:** if you're only ever going to point this at the *one* monitor this project was
+built and tuned against, `hsv_color_pipeline/` is faster to get right (its thresholds are already
+tuned) and doesn't need an LLM/RKLLM dependency at all. If you need this to generalize across
+different monitor brands/layouts with just a config edit, or you want alarm-severity/screen-state
+awareness, use `role_based_vital_ocr/`.
+
+---
+
+## Method 1: HSV Color-Channel Pipeline (`hsv_color_pipeline/`)
+
+### How it works
 
 ```
 video_source.VideoSource  -->  color_masks.build_all_masks / build_combined_mask
@@ -74,9 +114,10 @@ video_source.VideoSource  -->  color_masks.build_all_masks / build_combined_mask
 The backend is fully pluggable behind the `OCRBackend` ABC — `pipeline.py`, `color_masks.py`, and
 `annotate.py` never need to know which engine is running underneath.
 
+
 ---
 
-## OCR-based screen tracking (steady-state optimization)
+### OCR-based screen tracking (steady-state optimization)
 
 `hsv_color_pipeline/screen_tracker.py` (design doc:
 `docs/superpowers/specs/2026-07-27-screen-change-detection-design.md`) is what actually lets the
@@ -119,9 +160,10 @@ Set `config.screen_tracking_enabled = False` (or run with `--no-screen-tracking`
 always-full-detect — a safety kill-switch, and the easiest way to isolate whether a pairing/accuracy
 issue is coming from the tracking layer or from ROI Merge itself.
 
+
 ---
 
-## Color detection: how a pixel becomes "green" / "yellow" / "white" / "red"
+### Color detection: how a pixel becomes "green" / "yellow" / "white" / "red"
 
 `hsv_color_pipeline/color_masks.py` holds the HSV `inRange` bounds for all 4 channels, sampled directly
 off real monitor footage with `hsv-find.py` (click a pixel, it prints ready-to-use
@@ -148,9 +190,10 @@ If detection ever misses real text, the first thing to check is whether the rele
 `inRange` bounds need adjusting — not the pipeline logic. Re-sample with `hsv-find.py` and update
 the corresponding `*_LOW`/`*_HIGH` arrays.
 
+
 ---
 
-## Label/value matching — how "HR" and "78" become `{"HR": "78"}`
+### Label/value matching — how "HR" and "78" become `{"HR": "78"}`
 
 This is `hsv_color_pipeline/roi_merge/` (`regions.py`, `clustering.py`, `classification.py`,
 `matching.py`, `core.py`, `text_cleanup.py`, re-exported as one public API via `__init__.py`), and
@@ -271,9 +314,10 @@ retune if pairings look wrong on a different monitor layout — same empirical-t
 the HSV bounds above. See `benchmark/` for the current accuracy numbers (both value and label
 recognition) and the tooling used to measure them.
 
+
 ---
 
-## Project layout
+### Project layout
 
 ```
 hsv_color_pipeline/
@@ -311,9 +355,10 @@ hsv-find.py                Interactive HSV/BGR pixel inspector used to sample/tu
 media/                     Sample monitor footage for local testing
 ```
 
+
 ---
 
-## Accuracy benchmarking
+### Accuracy benchmarking
 
 `hsv_color_pipeline/benchmark/` measures the pipeline against a **manually-verified, per-second ground
 truth** — `ground_truth_manual.csv` was built by visually reading `media/MH Vitals.mp4` frame by
@@ -371,9 +416,10 @@ enabled vs. this always-full-detect baseline.
 (different methodology — 10-second sampling, `imCO2`/NBP-sys-dia-map columns instead of the 7 fields
 above) predating this per-second visual ground truth; see `rk3576_deploy/README.md`.
 
+
 ---
 
-## Requirements
+### Requirements
 
 ```
 opencv-python
@@ -399,11 +445,12 @@ Rockchip wheel that must be installed directly on the RK3576 board. Both backend
 heavy import lazily inside `__init__`, so importing `ocr_backend` never requires the other
 backend's dependency to be present.
 
+
 ---
 
-## Usage
+### Usage
 
-### Default run (PaddleOCR, GUI display, video from `hsv_color_pipeline/config.py`)
+#### Default run (PaddleOCR, GUI display, video from `hsv_color_pipeline/config.py`)
 
 ```bash
 python hsv_color_pipeline/main.py
@@ -413,7 +460,7 @@ Each processed frame prints a `Vitals: {...}` line to the console — the clean,
 `{label: value}` reading (e.g. `Vitals: {'HR': '78', 'SpO7': '100', 'etCO2': '35'}`) — in addition
 to the usual video overlay and profiler output.
 
-### Headless run on RK3576 (RKNN backend, no GUI)
+#### Headless run on RK3576 (RKNN backend, no GUI)
 
 ```bash
 python hsv_color_pipeline/main.py --backend rknn --video 0 --no-display \
@@ -421,7 +468,7 @@ python hsv_color_pipeline/main.py --backend rknn --video 0 --no-display \
     --char-dict models/ppocr_keys_v1.txt --save output.mp4
 ```
 
-### CLI flags
+#### CLI flags
 
 | Flag                  | Description                                                    |
 |-------------------------|------------------------------------------------------------------|
@@ -435,7 +482,7 @@ python hsv_color_pipeline/main.py --backend rknn --video 0 --no-display \
 | `--rec-model`          | RKNN recognition model path (`.rknn`)                            |
 | `--char-dict`          | Recognition char dictionary path (`.txt`)                        |
 
-### Keyboard controls (when a GUI window is open)
+#### Keyboard controls (when a GUI window is open)
 
 | Key       | Action                                    |
 |-----------|--------------------------------------------|
@@ -443,9 +490,10 @@ python hsv_color_pipeline/main.py --backend rknn --video 0 --no-display \
 | `space`   | Pause / resume                            |
 | `q`       | Quit                                      |
 
+
 ---
 
-## Performance profiling
+### Performance profiling
 
 **PC pipeline parallelism (2026-07-23):** `main.py` no longer runs Detection and Recognition
 sequentially on one thread. A background producer thread runs Frame Capture + `pipeline.detect()`
@@ -604,9 +652,10 @@ timings are already broken down per model call — see `rk3576_deploy/README.md`
 
 It can be dropped into any other frame loop in this repo the same way.
 
+
 ---
 
-## Performance benchmarking
+### Performance benchmarking
 
 `hsv_color_pipeline/benchmark/perf_benchmark.py` measures the PC pipeline's real-world throughput — the
 same producer(Detection)/consumer(Recognition) thread architecture `main.py` runs (see "Performance
@@ -648,9 +697,10 @@ on separate threads cosmetically. Screen tracking roughly halves *both* threads'
 top of that overlap (most frames skip Detection/ROI-Merge entirely, and Recognition drops to just
 the known value ROIs), for the >2x overall FPS gain above.
 
+
 ---
 
-## Tuning HSV thresholds
+### Tuning HSV thresholds
 
 If OCR misses text, the first thing to check is whether the relevant channel's `inRange` bounds in
 `color_masks.py` need adjusting — not the pipeline logic. Use `hsv-find.py`, a standalone
@@ -658,40 +708,10 @@ HSV/BGR pixel inspector (click a pixel on an image or webcam frame, it computes 
 ready-to-use `lower_hsv`/`upper_hsv` bounds with adjustable tolerance trackbars), to sample the
 exact HSV range of the text you're missing and update the corresponding `*_LOW`/`*_HIGH` arrays.
 
----
-
-## RK3576 deployment
-
-`rk3576_deploy/` contains the full RKNN conversion and on-device inference path: ONNX export,
-RKNN-toolkit2 conversion, a simulator engine for testing off-board, and a `board` engine that loads
-`.rknn` models directly through `rknnlite.api.RKNNLite`. See `rk3576_deploy/README.md` for
-conversion steps, model provenance, benchmark numbers, and board-specific usage — it has its own
-detailed changelog covering everything below. This path has its own self-contained copy of the HSV
-masking, ROI Merge (label/value matching, including the proximity-clustering step above), and
-per-stage profiling logic — importing nothing from `hsv_color_pipeline/` or the root `ocr_backend/`, so the
-folder can be copied onto the board on its own. It also has its own screen-tracking counterpart
-(`screen_tracker.py`, `ocr_runner_board.py`) mirroring `hsv_color_pipeline/screen_tracker.py`'s design —
-see `rk3576_deploy/README.md` for how far that port has progressed and its own tracking-vs-baseline
-benchmark tooling (`run_tracking_benchmark.sh`).
-
-**In sync as of 2026-07-22** (was previously stale — see `rk3576_deploy/README.md`'s changelog for
-the full history): `roi_merge.py`'s fixes (`EXCLUDED_REGIONS`, `_tight_bbox_for_color`,
-`_normalize_label_text`, `clean_nbp_text`/`extract_nbp_reading`) and `det_db_unclip_ratio` are
-ported and match this repo's copies; `hsv_mask.py` also picked up the mask-stabilization
-morphological close that `color_masks.py::build_combined_mask` already had (it was missing there,
-causing thin-glyph label misreads like "Pulse" → "Pu se" until fixed). Beyond parity, the RK3576
-path now has FPS optimizations with no counterpart here (they only make sense for the RKNN/NPU
-runtime, not the PaddleOCR/GPU one): NHWC-native tensor layout, recognition batching at a fixed
-RKNN batch size, a detection canvas sized to this footage's actual aspect ratio instead of a
-wasteful square letterbox, RK3576 multi-core NPU (`--core`), and pipeline parallelism (Detection
-and Recognition on separate threads, overlapping frame N+1's Detection with frame N's Recognition).
-The recognition model's `.rknn` is no longer built from this repo's own `paddle2onnx` export either
-— see `rk3576_deploy/README.md` for why (a real, unexplained numeric drift in that export path) and
-which external ONNX source it uses instead.
 
 ---
 
-## VLM experiment (standalone, not part of the pipeline)
+### VLM experiment (standalone, not part of the pipeline)
 
 `hsv_color_pipeline/vlm_experiments/vlm_bbox_state_test.py` is a self-contained probe script exploring
 whether a small vision-language model could help locate on-screen labels — it is **not** imported
@@ -737,12 +757,302 @@ fully reverted; only this standalone probe remains.
 
 ---
 
+## Method 2: Role-Based Vital OCR (`role_based_vital_ocr/`)
+
+**Full details (in Turkish, matching this codebase's existing documentation convention) live in
+`role_based_vital_ocr/README.md` — this section is an English summary covering architecture, how to
+run it, and current benchmark numbers.**
+
+Where `hsv_color_pipeline/` isolates text by *color*, this approach makes no color or
+pixel-coordinate assumptions at all: every box PaddleOCR/RKNN detects is classified into a **role**
+— `CHROME` (menu/nav text), `HEADER`, `VITAL_LABEL`, `VITAL_VALUE`, `ALARM_LIMIT`, or `NBP` — purely
+from a vocabulary file, regex/pattern matching, and each box's position *relative to* other boxes on
+the same screen (never an absolute pixel coordinate). That's what makes it monitor-independent by
+design: porting to a different monitor brand/layout is a **config edit, not a code change** (see
+"Switching to a new monitor brand" below).
+
+It was built in three phases, each adding a layer on top of the last:
+
+- **Phase A** — the role classifier itself: CHROME/HEADER/VITAL_LABEL/VITAL_VALUE/ALARM_LIMIT/NBP
+  role assignment, validated against 3 real monitor dumps (`tests/fixtures/`), with a value/label
+  accuracy benchmark against the same ground-truth CSV the HSV pipeline uses.
+- **Phase B** — a screen-tracking performance layer (`core/screen_tracker.py`) with the same goal as
+  `hsv_color_pipeline/screen_tracker.py` (skip full detect+classify once the screen's layout is
+  known to be stable) and a producer/consumer threaded architecture, independently implemented.
+- **Phase C** — alarm banner + screen/layout/pause change detection (`core/screen_events.py`), plus
+  — only when reference loss persists — a small text-only LLM (RKLLM runtime, Qwen2.5-0.5B-Instruct)
+  that classifies the screen's overall *mode* (`NORMAL_MONITORING` / `SETTINGS_MENU` / `PAUSED` /
+  `TREND_GRAPH_VIEW` / `UNKNOWN`) from the same OCR word+role data Phase A already produces — no
+  image is re-examined, and the LLM is never asked about alarm severity (that stays fully
+  deterministic, see below).
+
+### How it works
+
+```
+video_source.VideoSource --> OCREngine.run() (detect+recognize, PaddleOCR/RKNN)
+                          --> core/role_classifier.classify_frame()
+                                 (vocabulary + regex + relative geometry -> per-box role)
+                          --> geometry_grouper (cluster boxes, split VITAL_LABEL vs VITAL_VALUE
+                                 by area-jump, same idea as roi_merge's ratio test but role-driven)
+                          --> pattern_filter.detect_alarm_severity() (deterministic alarm read)
+                          --> core/screen_tracker.py (skip full detect on stable frames — Phase B)
+                          --> core/screen_state_classifier.py (LLM fallback — Phase C, rare)
+                          --> core/annotate.py (status panel overlay)
+```
+
+`FrameResult` doesn't carry a bounding box per vital (unlike the HSV pipeline's annotated boxes) —
+the GUI instead draws two summary panels: top-left lists every vital as `label: value unit [status]`
+(color-coded by `VitalStatus`: green=OK, orange=NO_SIGNAL/NO_CUFF, yellow=NO_VALUE, red=UNKNOWN),
+top-right lists active alarms + the Phase C screen-mode hint.
+
+### Switching to a new monitor brand
+
+No code or coordinate changes required — just:
+1. Add that brand's button/menu vocabulary to `config/vocabulary.yaml` (append, don't remove
+   existing entries).
+2. Add that brand's vital name/aliases to `config/expected_vitals.yaml`.
+
+### Running it
+
+```bash
+cd role_based_vital_ocr
+pip install --break-system-packages -r requirements.txt
+
+# GUI (default) — status panels drawn over the video, 'q' to quit
+python main.py --video "../media/MH Vitals.mp4" --every-n 30
+
+# Headless (no window, console only — for benchmarking/CI)
+python main.py --video "../media/MH Vitals.mp4" --every-n 30 --no-display
+
+# Phase A behavior (screen tracking off, full detect every frame — debug/comparison)
+python main.py --video "../media/MH Vitals.mp4" --no-screen-tracking
+```
+
+Screen tracking is **on by default** (Phase B) — `main.py` runs the same producer/consumer thread
+architecture as the HSV pipeline, and prints `kind=full|tracking|verify` plus `active_alarms=...`
+and `screen_mode_hint=...` on every console line.
+
+### Testing
+
+```bash
+cd role_based_vital_ocr
+pytest tests/ -v
+```
+
+### Accuracy benchmarking (Phase A, full-detect baseline)
+
+```bash
+cd role_based_vital_ocr/benchmark
+python value_benchmark.py
+python label_benchmark.py
+python visualize_results.py   # renders the same 3-panel PNG summary the HSV pipeline uses
+```
+
+Current numbers (`media/MH Vitals.mp4`, same ground truth as the HSV pipeline's benchmark, refreshed
+2026-07-30 after a "forced value" bug fix — see `role_based_vital_ocr/README.md` for the full root
+cause writeups):
+
+| Vital   | Value Accuracy | Value MissRate | Value FPRate | Label Accuracy (raw) | Label Accuracy (canonical) |
+|---------|----------------|-----------------|---------------|------------------------|------------------------------|
+| NBP     | 51.4%          | 48.6%           | 8.6%          | 52.3%                  | 52.6%                        |
+| Pulse   | 99.2%          | 0.0%            | 15.4%         | 32.0%                  | 100.0%                       |
+| awRR    | 100.0%         | 0.0%            | 6.7%          | 92.1%                  | 100.0%                       |
+| etCO2   | 92.0%          | 7.1%            | 0.0%          | 95.2%                  | 99.8%                        |
+| SpO2    | 99.7%          | 0.3%            | 0.0%          | 84.9%                  | 99.8%                        |
+| HR      | 99.4%          | 0.3%            | 7.1%          | 99.8%                  | 100.0%                       |
+| Tperi   | 99.8%          | 0.0%            | 3.4%          | 100.0%                 | 100.0%                       |
+| **OVERALL** | **91.7%**  | **8.0%**        | **5.2%**      | **79.1%**              | **93.2%**                    |
+
+NBP is this method's known weak spot (~51-52% on both value and label) — the "160" false-positive
+bug that used to make it worse is fixed (see `role_based_vital_ocr/README.md`'s "Çözülmüş geçmiş
+bug'lar" section), but NBP's remaining low accuracy is a separate, not-yet-root-caused issue, called
+out explicitly as out of scope for the current phase (this project's goal is proving the classifier
+generalizes across monitor brands, not perfecting any one video's numbers).
+
+### Phase B: Screen tracking (performance layer)
+
+Same motivation as the HSV pipeline's tracking layer: once the same vital set reads stable for a few
+consecutive frames (`reference_lock_frames`, default 3), a `ScreenReference` locks in, and
+subsequent frames only re-recognize the known value/label boxes (`OCREngine.recognize_rois()`) — no
+detector call at all. A background VERIFY pass every `verify_interval_sec` (default 5.0s)
+re-validates the reference and folds in any newly-appeared vitals.
+
+Measured on `media/MH Vitals.mp4` (1500 frames):
+
+| Mode                             | FPS       | Time (1500 frames) |
+|-----------------------------------|-----------|----------------------|
+| Baseline (full detect every frame) | 5.69      | 263.5s               |
+| Tracking enabled                   | **28.33** | 53.0s                |
+
+**~5.0x speedup.** Tracking-mode's *own* accuracy (measured separately via
+`value_benchmark.py --tracking` / `label_benchmark.py --tracking`, since the baseline benchmark's
+per-second seek-sampling is incompatible with tracking's frame-to-frame state) comes out at 93.7%
+value / 97.4-97.5% label overall — label accuracy in particular is noticeably *higher* than the
+full-detect baseline, since a locked reference keeps re-reading the same correct label box instead
+of re-classifying it (and re-risking a misread) every single frame.
+
+### Phase C: Alarm severity + screen-state classification
+
+- **Alarm severity** (`core/role_classifier/pattern_filter.py::detect_alarm_severity`) is fully
+  deterministic — it reads the monitor's own alarm banner text (e.g. `"** Tperi High **"`) and maps
+  it to the nearest vital label, with no LLM involved at all. Hardened against three real, screenshot-verified
+  root causes (named-condition alarms like `"*** EXTREME BRADY"`, banner-to-label distance
+  mismatches, and explicit vital names in parentheses like `"*** BRADY (Pulse)"`) — see
+  `role_based_vital_ocr/README.md`'s "Alarm modülü sağlamlaştırma" section for the full writeup. This
+  module is now considered feature-complete/frozen.
+- **Screen-state classification** (`core/screen_state_classifier.py`) is the fallback for everything
+  alarm detection doesn't cover — is the screen showing normal monitoring, a settings menu, a paused
+  state, or a trend graph? A cheap prefilter answers this from OCR'd chrome words directly whenever
+  possible; only when that's inconclusive *and* reference loss has persisted for multiple VERIFY
+  cycles does it fall through to a real LLM call (Qwen2.5-0.5B-Instruct, converted to `.rkllm` for
+  the board — PC-side testing uses a real transformers backend, `core/llm_engine.py`). The LLM is
+  never asked about alarm severity or clinical meaning — only the screen's operating mode.
+- Both are surfaced in the GUI as a top-right panel (`core/annotate.py::draw_alarm_and_llm_panel`)
+  and on every console line (`active_alarms=...`, `screen_mode_hint=...`).
+
+### Project layout
+
+```
+role_based_vital_ocr/
+  main.py                     Entry point: CLI + producer/consumer video loop
+  config/
+    vocabulary.yaml           Per-monitor-brand button/menu word lists (append-only across brands)
+    expected_vitals.yaml      Per-monitor-brand vital name/alias lists
+    settings.py                Tunable ratios/thresholds (min_value_to_label_ratio, etc.)
+  core/
+    role_classifier/          Vocabulary + regex + geometry -> per-box role classification,
+                              alarm-severity detection, canonical label normalization
+    ocr_engine.py              PaddleOCR/RKNN detect+recognize wrapper
+    pipeline.py                 Per-frame orchestration (classify -> track -> alarm cache -> LLM trigger)
+    screen_tracker.py           Screen-tracking state machine (Phase B, see above)
+    screen_events.py            Alarm banner / layout / pause change detection (Phase C)
+    screen_state_classifier.py  LLM-based screen-mode fallback classifier (Phase C)
+    llm_engine.py                PC-side real Qwen2.5-0.5B-Instruct backend (transformers)
+    annotate.py                  GUI status/alarm/LLM panel drawing
+    video_source.py               cv2.VideoCapture wrapper
+  rkllm_conversion/            PC-side tooling to convert Qwen2.5-0.5B-Instruct to .rkllm for the board
+  models/                      Qwen2.5-0.5B-Instruct (HF) + its .rkllm conversion
+  benchmark/                   Value/label/perf benchmarks + Faz A vs Faz B comparison (see above)
+  tests/                       pytest suite, incl. 3 real-monitor-dump fixtures
+  docs/superpowers/            Design docs for major features (screen tracking, alarm/LLM panel, etc.)
+```
+
+### Requirements
+
+```
+opencv-python
+numpy
+paddlepaddle
+paddleocr
+pyyaml            # config/vocabulary.yaml, config/expected_vitals.yaml
+rapidfuzz         # canonical label matching
+transformers      # core/llm_engine.py's real Qwen2.5-0.5B-Instruct backend (PC-side testing only)
+torch             # required by transformers above
+pandas            # benchmark/ report tables
+seaborn           # benchmark/visualize_results.py, compare_faz_a_vs_faz_b.py
+matplotlib        # benchmark/visualize_results.py, compare_faz_a_vs_faz_b.py
+pytest            # tests/
+```
+
+See `role_based_vital_ocr/requirements.txt` for exact versions. The RKLLM runtime itself
+(`librkllmrt.so`) is board-only, exactly like `rknnlite` — it cannot be installed or run on PC/x86.
+
+---
+
+## Comparing the two methods
+
+Both methods were benchmarked against the same manually-verified, per-second ground truth
+(`media/MH Vitals.mp4`, 7 vitals: `NBP`, `Pulse`, `awRR`, `etCO2`, `SpO2`, `HR`, `Tperi`), so these
+numbers are directly comparable — not just "similar setup," the literal same CSV and video.
+
+### Accuracy (full-detect baseline, screen tracking off)
+
+| Metric                          | `hsv_color_pipeline/` | `role_based_vital_ocr/` |
+|-----------------------------------|------------------------|----------------------------|
+| Value accuracy (overall)          | 83.1%                  | **91.7%**                  |
+| Weakest value field                | HR 73.2%, etCO2 53.7%   | NBP 51.4%                   |
+| Label accuracy, raw (overall)      | 83.5%                   | 79.1%                       |
+| Label accuracy, canonical (overall) | 91.4%                  | **93.2%**                  |
+
+### Throughput (PC, screen tracking enabled vs. baseline)
+
+| Metric                          | `hsv_color_pipeline/` | `role_based_vital_ocr/` |
+|-----------------------------------|------------------------|----------------------------|
+| Baseline FPS (no tracking)         | 10.92                  | 5.69                        |
+| Tracking-enabled FPS               | 23.7                    | **28.33**                   |
+| Speedup from tracking              | ~2.2x                  | **~5.0x**                   |
+
+### Takeaways
+
+- **Role-based OCR is more accurate on this footage overall** (91.7% vs 83.1% value accuracy) and
+  gets a bigger relative speedup from screen tracking (~5x vs ~2.2x) — but neither pipeline's
+  strengths and weaknesses line up field-by-field: HSV masking struggles most with `HR`/`etCO2`,
+  while role-based struggles almost entirely with `NBP` (a still-open, not-yet-root-caused issue —
+  see `role_based_vital_ocr/README.md`'s "Bilinen kapsam dışı kalan durumlar" section).
+- **HSV masking is the more mature, more heavily tuned pipeline** — its heuristics (unclip ratio,
+  cluster distances, exclusion regions) went through more iterations against this exact footage.
+  Role-based OCR's Phase A/B/C development is newer and has explicitly-acknowledged open items (NBP
+  accuracy, no per-stage profiler yet, no cross-thread lock around detector/recognizer calls).
+- **Only role-based OCR is designed to generalize to a different monitor brand** without code
+  changes — that's its entire reason for existing, not a side effect. If you need to run this
+  against monitor footage this project has never seen, start there.
+- **Only role-based OCR detects alarm severity and screen state** (menu/paused/trend-view) — the HSV
+  pipeline has no equivalent feature at all.
+
+---
+
+## RK3576 deployment
+
+`rk3576_deploy/` contains independent, self-contained board ports of **both** methods above, each
+with its own RKNN conversion + on-device inference path: ONNX export, RKNN-toolkit2 conversion, a
+simulator engine for testing off-board, and a `board` engine that loads `.rknn` models directly
+through `rknnlite.api.RKNNLite`.
+
+| Folder                                    | Ports                | Status |
+|---------------------------------------------|-----------------------|----------|
+| `rk3576_deploy/hsv_color_pipeline/`          | `hsv_color_pipeline/` | Most mature — full accuracy/perf validation chain against Paddle-native/ONNX/RKNN-sim, real board profiling and NPU tuning (NHWC layout, batch=8, multi-core, pipeline parallelism). See `rk3576_deploy/hsv_color_pipeline/README.md`'s changelog for the complete history. |
+| `rk3576_deploy/role_based_vital_ocr/`        | `role_based_vital_ocr/` | Synced as of 2026-08-03 — role classifier, alarm-severity fixes, and screen-state classifier logic all ported; the RKLLM screen-state backend (`core/rkllm_engine.py`) additionally attempts a best-effort adaptation of the PC-side LLM scoring approach (few-shot priming only — true PMI-style scoring isn't portable, since RKLLM's C API exposes no tokenizer binding). See `rk3576_deploy/role_based_vital_ocr/README.md` for the full port notes and this limitation's detailed writeup. |
+
+Both ports import nothing from their PC-side counterparts or the root `ocr_backend/` — each folder
+can be copied onto the board entirely on its own. Each also has its own screen-tracking counterpart
+mirroring its PC-side design, and its own tracking-vs-baseline benchmark tooling.
+
+**`rk3576_deploy/hsv_color_pipeline/` in sync as of 2026-07-22:** `roi_merge.py`'s fixes
+(`EXCLUDED_REGIONS`, `_tight_bbox_for_color`, `_normalize_label_text`, `clean_nbp_text`/
+`extract_nbp_reading`) and `det_db_unclip_ratio` are ported and match the PC repo's copies;
+`hsv_mask.py` also picked up the mask-stabilization morphological close that
+`color_masks.py::build_combined_mask` already had. Beyond parity, this port has FPS optimizations
+with no PC-side counterpart (they only make sense for the RKNN/NPU runtime): NHWC-native tensor
+layout, recognition batching at a fixed RKNN batch size, a detection canvas sized to this footage's
+actual aspect ratio instead of a wasteful square letterbox, RK3576 multi-core NPU (`--core`), and
+pipeline parallelism (Detection and Recognition on separate threads). The recognition model's
+`.rknn` is no longer built from this repo's own `paddle2onnx` export either — see
+`rk3576_deploy/hsv_color_pipeline/README.md` for why (a real, unexplained numeric drift in that
+export path) and which external ONNX source it uses instead.
+
+**`rk3576_deploy/role_based_vital_ocr/` in sync as of 2026-08-03:** the alarm-severity hardening and
+screen-state classifier fixes made on the PC side (see Method 2's "Phase C" section above) were
+ported over, verified with 178/178 tests passing. The one PC feature that could **not** be fully
+ported is the LLM scoring calibration half of the screen-state classifier fix — `rkllm_engine.py`'s
+`_build_primed_prompt` embeds the same few-shot examples as literal prompt text (the portable half
+of the fix), but the PMI-style log-likelihood scoring/calibration half requires a tokenizer binding
+that RKLLM Runtime's C API doesn't expose, so it's a weaker, defensively-wrapped fallback rather than
+the PC side's full fix — documented extensively in that module's own docstring and
+`rk3576_deploy/role_based_vital_ocr/README.md`.
+
+---
+
 ## Notes
 
-- There is no test suite, linter, or CI configured for this repository. Verify changes by running
-  `hsv_color_pipeline/main.py` against the sample video in `media/`.
+- `hsv_color_pipeline/` has no test suite, linter, or CI — verify changes by running
+  `hsv_color_pipeline/main.py` against the sample video in `media/`. `role_based_vital_ocr/` does
+  have a pytest suite (`role_based_vital_ocr/tests/`, run via `pytest tests/ -v` from that folder),
+  including fixtures built from 3 real monitor dumps.
 - Comments and docstrings are a mix of Turkish and English throughout the codebase — this is
-  intentional; preserve the existing convention when editing a file rather than translating it.
+  intentional; preserve the existing convention when editing a file rather than translating it. Both
+  `hsv_color_pipeline/README.md`-equivalent content (this file) and `rk3576_deploy/README.md`s follow
+  the same split: this root README is in English, while `role_based_vital_ocr/README.md` and each
+  `rk3576_deploy/*/README.md` are in Turkish.
 - `paddle_gpu/` is a committed (gitignored) virtualenv — its contents are not part of the project.
 - `sample-project/` is a vendored third-party reference repo that the HSV color-masking approach
   was adapted from; it is not part of this project's own code.
