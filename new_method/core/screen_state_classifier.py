@@ -139,6 +139,24 @@ FEW_SHOT_EXAMPLES = (
         },
         "PAUSED",
     ),
+    (
+        # Real bug (Anesthesia Scenario video, 2026-08-03): this monitor's
+        # chrome ALWAYS lists every nav button ("Setup", "Trends", "Alarms",
+        # "Screen", ...) as permanent labels, not "you are currently inside
+        # this menu" - the LLM misread this exact shape as SETTINGS_MENU
+        # despite 3 actively-OK vitals. cheap_prefilter now catches this
+        # specific case deterministically before the LLM ever sees it (see
+        # its own docstring), but this example still teaches the model the
+        # underlying pattern for genuinely borderline cases (a minority of
+        # vitals monitored) that DO still reach the LLM.
+        {
+            "chrome_words": ["Screen", "Setup", "Trends", "Stop", "Alarms", "Silence", "Graph", "Main", "Start"],
+            "header_words": ["Adult"],
+            "vitals_status": {"HR": "OK", "SpO2": "OK", "Pulse": "OK"},
+            "unknown_words": [], "persistent_loss_cycles": 3,
+        },
+        "NORMAL_MONITORING",
+    ),
 )
 
 
