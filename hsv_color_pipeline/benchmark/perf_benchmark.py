@@ -43,7 +43,9 @@ import warnings
 
 warnings.filterwarnings("ignore")
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+_PIPELINE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, _PIPELINE_ROOT)  # app.py/cli.py live here
+sys.path.insert(0, os.path.join(_PIPELINE_ROOT, "core"))  # config.py/pipeline.py/etc. live here
 
 import cv2
 

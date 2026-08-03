@@ -2,12 +2,16 @@
 """Stdlib unittest coverage for PaddleOCRBackend's screen-tracking additions
 (recognize_value_rois/recognize_pending_labels_only). Requires paddleocr
 installed (PC dev environment) - see module docstring. Run directly:
-    python hsv_color_pipeline/test_paddle_backend_screen_tracking.py -v
+    python hsv_color_pipeline/tests/test_paddle_backend_screen_tracking.py -v
 """
+import os
+import sys
 import types
 import unittest
 
 import numpy as np
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "core"))
 
 # Importing paddleocr here (before paddle_backend, and before any
 # PaddleOCRBackend.__new__() bypass of __init__) triggers the same sys.path

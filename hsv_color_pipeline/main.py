@@ -14,6 +14,14 @@ Keyboard controls (only meaningful when display=True):
     space -> pause/resume
     q     -> quit
 """
+import os
+import sys
+
+# core/ holds the actual pipeline modules (config.py, pipeline.py, etc.) -
+# app.py/cli.py's own bare `from config import ...`-style imports resolve
+# against it once it's on sys.path, same bootstrap pattern benchmark/
+# scripts already use to reach back up into core/ from one level down.
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "core"))
 
 from app import run
 from cli import parse_args

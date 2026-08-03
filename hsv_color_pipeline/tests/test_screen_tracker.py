@@ -1,9 +1,13 @@
 # -*- coding: utf-8 -*-
 """Stdlib unittest coverage for screen_tracker.py's pure logic (no pytest,
 per CLAUDE.md - this repo has no test suite/CI). Run directly:
-    python hsv_color_pipeline/test_screen_tracker.py -v
+    python hsv_color_pipeline/tests/test_screen_tracker.py -v
 """
+import os
+import sys
 import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "core"))
 
 from screen_tracker import (
     LabelEntry,
