@@ -16,7 +16,7 @@ media/
 videos/
 *.mp4
 docs/
-benchmark/frames_review/
+**/frames_review/
 
 # Git worktrees (subagent-driven-development isolation)
 .worktrees/
