@@ -909,6 +909,16 @@ of re-classifying it (and re-risking a misread) every single frame.
   never asked about alarm severity or clinical meaning — only the screen's operating mode.
 - Both are surfaced in the GUI as a top-right panel (`core/annotate.py::draw_alarm_and_llm_panel`)
   and on every console line (`active_alarms=...`, `screen_mode_hint=...`).
+- **Two selectable PC-side screen-state backends** — `--screen-state-llm <path>` (the text-only
+  Qwen2.5-0.5B-Instruct backend above, `core/llm_engine.py`) or `--screen-state-vlm <model id>` (an
+  image-based alternative, `core/vlm_engine.py::FlorenceVlmEngine`, using Florence-2's smallest
+  checkpoint, `microsoft/Florence-2-base`) — `main.py`'s CLI flags are mutually exclusive, exactly
+  one backend runs per session. Florence-2 has no free-form instruction-following (only fixed task
+  tokens), so this backend runs a fixed `<MORE_DETAILED_CAPTION>` task on the current frame and maps
+  the resulting free-text caption to one of the 5 categories via a keyword heuristic — noticeably
+  weaker than the text LLM's scoring-guaranteed output by construction, kept for
+  comparison/experimentation rather than as a recommended default. See `core/vlm_engine.py`'s
+  docstring and `role_based_vital_ocr/README.md`'s own writeup for the full tradeoff.
 
 ### Project layout
 
@@ -928,6 +938,7 @@ role_based_vital_ocr/
     screen_events.py            Alarm banner / layout / pause change detection (Phase C)
     screen_state_classifier.py  LLM-based screen-mode fallback classifier (Phase C)
     llm_engine.py                PC-side real Qwen2.5-0.5B-Instruct backend (transformers)
+    vlm_engine.py                 Alternative image-based backend (Florence-2, mutually exclusive with llm_engine.py)
     annotate.py                  GUI status/alarm/LLM panel drawing
     video_source.py               cv2.VideoCapture wrapper
   rkllm_conversion/            PC-side tooling to convert Qwen2.5-0.5B-Instruct to .rkllm for the board
@@ -948,6 +959,7 @@ pyyaml            # config/vocabulary.yaml, config/expected_vitals.yaml
 rapidfuzz         # canonical label matching
 transformers      # core/llm_engine.py's real Qwen2.5-0.5B-Instruct backend (PC-side testing only)
 torch             # required by transformers above
+pillow            # core/vlm_engine.py's Florence-2 backend (--screen-state-vlm, alternative to the above)
 pandas            # benchmark/ report tables
 seaborn           # benchmark/visualize_results.py, compare_faz_a_vs_faz_b.py
 matplotlib        # benchmark/visualize_results.py, compare_faz_a_vs_faz_b.py

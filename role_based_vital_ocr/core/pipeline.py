@@ -150,7 +150,7 @@ class VitalsPipeline:
         result.alarm_banners = detect_alarm_banner(result, self._expected_vitals)
         self._update_alarm_cache(result)
         self._last_result = result
-        self._maybe_lock_reference(result)
+        self._maybe_lock_reference(result, frame)
         return result
 
     def handle_tracking_frame(self, frame: np.ndarray) -> FrameResult:
@@ -208,7 +208,7 @@ class VitalsPipeline:
             # loss-triggered mechanism below untouched for its own job
             # (detecting genuine, ongoing screen-state changes).
             self._screen_state_primed = True
-            self._maybe_trigger_screen_state_classification(result)
+            self._maybe_trigger_screen_state_classification(result, frame)
 
         if reference is None:
             # Race between main.py's producer (decides frame kind ONE
@@ -219,7 +219,7 @@ class VitalsPipeline:
             # consumer - reference is stale, not really available anymore.
             # Treat this frame like a cold one instead of crashing on
             # extend_or_verify_reference's own None dereference.
-            self._maybe_lock_reference(result)
+            self._maybe_lock_reference(result, frame)
             return result
 
         new_reference, unchanged = extend_or_verify_reference(reference, result, self._tracker_state.quorum_ratio)
@@ -231,7 +231,7 @@ class VitalsPipeline:
         else:
             on_reference_lost("verify quorum not met", None, time.time())
             if self._tracker_state.reference_loss_tracker.on_verify_failed():
-                self._maybe_trigger_screen_state_classification(result)
+                self._maybe_trigger_screen_state_classification(result, frame)
             self._tracker_state.set_cold()
         return result
 
@@ -250,7 +250,7 @@ class VitalsPipeline:
         dt_boxes = self.detect(frame)
         return self.recognize_and_classify(frame, dt_boxes)
 
-    def _maybe_lock_reference(self, result: FrameResult) -> None:
+    def _maybe_lock_reference(self, result: FrameResult, frame: Optional[np.ndarray] = None) -> None:
         if self._tracker_state is None:
             return
         mode, _reference, elapsed = self._tracker_state.snapshot()
@@ -270,17 +270,33 @@ class VitalsPipeline:
             # - so persistent loss also has to be checked from here, on the
             # same cadence, or it could get stuck at 1 forever.
             if self._tracker_state.reference_loss_tracker.on_verify_failed():
-                self._maybe_trigger_screen_state_classification(result)
+                self._maybe_trigger_screen_state_classification(result, frame)
             self._tracker_state.reset_check_timer()
 
-    def _maybe_trigger_screen_state_classification(self, result: FrameResult) -> None:
+    def _maybe_trigger_screen_state_classification(self, result: FrameResult, frame: Optional[np.ndarray] = None) -> None:
         """Fire-and-forget: runs classify_screen_state() in a background
         thread so the producer/consumer video loop is never blocked (see
         the design doc's "Mimari - Asenkron" section). A no-op if no
         llm_call was injected (feature off by default - PC-side has no real
-        RKLLM Runtime to call, see screen_state_classifier's docstring)."""
+        RKLLM Runtime to call, see screen_state_classifier's docstring).
+
+        `frame` is only meaningful for an image-based backend
+        (core/vlm_engine.py's FlorenceVlmEngine) - the text-only
+        TransformersLlmEngine never looks at it. Rather than changing
+        classify_screen_state's own `llm_call: Callable[[str, str], str]`
+        contract (which both backends must still satisfy identically - see
+        main.py's "pick exactly one" flag), an image-based backend instead
+        exposes an optional `set_frame(frame)` method that primes its NEXT
+        call with the current frame; detected here via a plain `hasattr`
+        check so TransformersLlmEngine (which has no such method) is
+        completely unaffected. Copied (not the caller's own array) since
+        classify_screen_state runs in a background thread after this
+        returns, while the video loop's own frame buffer may already be
+        reused for the next frame by then."""
         if self._llm_call is None:
             return
+        if frame is not None and hasattr(self._llm_call, "set_frame"):
+            self._llm_call.set_frame(frame.copy())
         persistent_loss_cycles = self._tracker_state.reference_loss_tracker.persistent_loss_cycles
 
         def _run() -> None:

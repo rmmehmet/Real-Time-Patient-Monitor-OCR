@@ -48,6 +48,16 @@ python main.py --video "../media/MH Vitals.mp4" --every-n 30 --no-display
 
 # Faz A davranışı (screen tracking kapalı, her karede tam detect - debug/karşılaştırma):
 python main.py --video "../media/MH Vitals.mp4" --no-screen-tracking
+
+# Faz C ekran-durumu sınıflandırıcısını gerçek modelle ac - iki backend'den
+# SADECE biri secilebilir (--screen-state-llm ile --screen-state-vlm birbirini
+# dislar, ikisi birden verilirse hata - bkz. asagidaki "Faz C" bolumu):
+python main.py --video "../media/MH Vitals.mp4" --screen-state-llm models/Qwen2.5-0.5B-Instruct
+python main.py --video "../media/MH Vitals.mp4" --screen-state-vlm microsoft/Florence-2-base
+
+# Faz C'yi test icin daha hizli tetiklemek istersen (gercek ~15s yerine 1 VERIFY
+# dongusunde tetiklenir):
+python main.py --video "../media/MH Vitals.mp4" --screen-state-vlm microsoft/Florence-2-base --persistent-loss-cycles 1
 ```
 
 Faz B'de varsayılan olarak screen tracking AÇIK: `main.py` producer/consumer
@@ -404,6 +414,28 @@ doğrudan metin-tabanlı küçük bir LLM'e (Qwen2.5-0.5B-Instruct, RKLLM ile
   bağımsız); `main.py`'nin her satırı da artık `screen_mode_hint=` alanını HER
   ZAMAN gösterir (boşsa `-`, GUI'de görünmese bile terminalden takip edilebilir).
   Persistent-loss eşiğini test için geçici düşürmek istersen: `--persistent-loss-cycles 1`.
+- **İkinci bir backend seçeneği — Florence-2 VLM (2026-08-03):** `core/llm_
+  engine.py`'nin (metin-tabanlı Qwen2.5-0.5B-Instruct) yanına, aynı `llm_call`
+  arayüzünü uygulayan alternatif bir `core/vlm_engine.py::FlorenceVlmEngine`
+  eklendi - Florence-2'nin en küçük checkpoint'i (`microsoft/Florence-2-base`).
+  `main.py`'de `--screen-state-llm` ile `--screen-state-vlm` birbirini
+  dışlıyor (argparse `mutually_exclusive_group` - ikisi birden verilirse
+  hata), yani her run'da SADECE biri seçiliyor. **Önemli fark:** Florence-2
+  serbest talimat takibi yapamıyor (sadece sabit görev token'ları var - bkz.
+  ana projenin README'sindeki "VLM experiment" bölümü, bu özellik Florence-2
+  ile bir kere denenip TAM OLARAK BU YÜZDEN terk edilmişti), bu yüzden
+  `FlorenceVlmEngine` `system_prompt`/`user_prompt`'u YOK SAYIYOR, bunun
+  yerine geçerli kareyi `<MORE_DETAILED_CAPTION>` görev token'ıyla
+  betimliyor ve ortaya çıkan serbest metni anahtar-kelime eşlemesiyle
+  (`_map_caption_to_category`) 5 kategoriden birine indirgiyor. Bu, metin-
+  LLM'in skorlama garantisinden (çıktı HER ZAMAN 5 kategoriden biri) çok
+  daha zayıf bir yaklaşım - gerçek görüntü üzerinde doğrulanmadı, deneysel/
+  karşılaştırma amaçlı tutuluyor. Ayrıntılar için `core/vlm_engine.py`'nin
+  kendi docstring'ine bakın. `core/pipeline.py`, enjekte edilen `llm_call`'ın
+  bir `set_frame(frame)` metodu olup olmadığını (`hasattr`) kontrol ediyor -
+  varsa (yalnızca `FlorenceVlmEngine`'de var), asıl `llm_call(...)` çağrısından
+  hemen önce geçerli karenin bir KOPYASINI oraya veriyor; metin-tabanlı
+  `TransformersLlmEngine`'de böyle bir metod olmadığı için hiç etkilenmiyor.
 
 ### Alarm modülü sağlamlaştırma — gerçek ekran görüntüleriyle (2026-08-03)
 

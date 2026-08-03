@@ -333,6 +333,41 @@ def test_pipeline_does_not_trigger_screen_state_classification_before_threshold(
     assert len(calls) == 1  # no additional call: already primed, and loss threshold not reached
 
 
+def test_pipeline_primes_an_image_based_llm_call_with_the_current_frame():
+    # core/vlm_engine.py's FlorenceVlmEngine (unlike TransformersLlmEngine)
+    # exposes set_frame - _maybe_trigger_screen_state_classification detects
+    # it via hasattr and must call it with a COPY of the current frame
+    # before the fire-and-forget classify_screen_state call (see that
+    # method's own docstring for why: the video loop may reuse/overwrite
+    # its frame buffer before the background thread ever calls llm_call).
+    class FakeVlmCall:
+        def __init__(self):
+            self.frames_seen = []
+
+        def set_frame(self, frame):
+            self.frames_seen.append(frame)
+
+        def __call__(self, system_prompt, user_prompt):
+            return "NORMAL_MONITORING"
+
+    fake_vlm = FakeVlmCall()
+    engine = FakeEngine(_hr_boxes())
+    pipeline = VitalsPipeline(
+        engine=engine, screen_tracking_enabled=True, vocabulary=VOCAB, expected_vitals=VITALS,
+        llm_call=fake_vlm,
+    )
+    pipeline.tracker_state.reference_lock_frames = 1
+    pipeline.process_frame(frame=FRAME)  # locks on HR
+    pipeline.tracker_state.last_check_time = time.time() - 999.0
+    pipeline.process_frame(frame=FRAME)  # first-ever VERIFY -> primes once
+
+    assert pipeline.screen_state_thread is not None
+    pipeline.screen_state_thread.join(timeout=5.0)
+    assert len(fake_vlm.frames_seen) == 1
+    assert fake_vlm.frames_seen[0].shape == FRAME.shape
+    assert fake_vlm.frames_seen[0] is not FRAME  # copied, not the caller's own array
+
+
 def test_pipeline_does_not_trigger_screen_state_classification_without_llm_call():
     engine = FakeEngine(_hr_boxes())
     pipeline = VitalsPipeline(

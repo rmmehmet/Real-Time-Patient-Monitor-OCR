@@ -54,11 +54,22 @@ def parse_args() -> argparse.Namespace:
         "--no-screen-tracking", action="store_true",
         help="Kill-switch: always full-detect every frame (Faz A behavior, for debug/comparison)",
     )
-    parser.add_argument(
+    screen_state_backend = parser.add_mutually_exclusive_group()
+    screen_state_backend.add_argument(
         "--screen-state-llm", default=None,
         help="Path to a HuggingFace model dir (e.g. models/Qwen2.5-0.5B-Instruct) to enable Faz C's "
              "screen-state classifier for real on PC/GPU (core/llm_engine.py, transformers-backed - "
              "NOT the RKLLM/board format). Off by default.",
+    )
+    screen_state_backend.add_argument(
+        "--screen-state-vlm", default=None,
+        help="Model id/path of a Florence-2 checkpoint (e.g. microsoft/Florence-2-base, the "
+             "smallest one) to enable Faz C's screen-state classifier via an image-based VLM "
+             "instead of the text-only LLM above (core/vlm_engine.py) - mutually exclusive with "
+             "--screen-state-llm, pick exactly one backend. Weaker/experimental: Florence-2 has no "
+             "free-form instruction-following, only fixed task tokens, so this maps a generated "
+             "caption to a category via keyword heuristics rather than a direct answer - see "
+             "core/vlm_engine.py's docstring. Off by default.",
     )
     parser.add_argument(
         "--persistent-loss-cycles", type=int, default=None,
@@ -111,14 +122,20 @@ def main() -> None:
     if display:
         cv2.namedWindow(WINDOW_NAME, cv2.WINDOW_NORMAL)
 
-    # Faz C: off by default - only constructed when the user opts in with a
-    # real HuggingFace model dir (core/llm_engine.py, transformers-backed;
-    # see rk3576_deploy/new_method/main.py's --screen-state-rkllm for the
-    # separate, RKLLM/board-format counterpart).
+    # Faz C: off by default - only constructed when the user opts into one
+    # of the two PC-side backends (argparse's mutually_exclusive_group above
+    # guarantees at most one of these is set): --screen-state-llm (real
+    # HuggingFace text model, core/llm_engine.py) or --screen-state-vlm
+    # (Florence-2 image model, core/vlm_engine.py - weaker/experimental, see
+    # that module's docstring). See rk3576_deploy/new_method/main.py's
+    # --screen-state-rkllm for the separate, RKLLM/board-format counterpart.
     llm_engine = None
     if args.screen_state_llm is not None:
         from llm_engine import TransformersLlmEngine
         llm_engine = TransformersLlmEngine(model_path=args.screen_state_llm)
+    elif args.screen_state_vlm is not None:
+        from vlm_engine import FlorenceVlmEngine
+        llm_engine = FlorenceVlmEngine(model_path=args.screen_state_vlm)
     pipeline = VitalsPipeline(
         screen_tracking_enabled=not args.no_screen_tracking,
         llm_call=llm_engine,
